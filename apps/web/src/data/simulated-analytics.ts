@@ -1,5 +1,7 @@
 import type {
   DashboardAnalyticsDataset,
+  HistoricalDatasetArchive,
+  HistoricalDatePresetId,
   JunctionMetadata,
   ObservationIntervalRecord,
   ObservationWindowId,
@@ -410,16 +412,6 @@ export const SIMULATED_DASHBOARD_DATASET: DashboardAnalyticsDataset = {
 
 export const UPCOMING_MODULES: readonly UpcomingModuleCard[] = [
   {
-    id: "historical-traffic-trends",
-    title: "Historical Traffic Trends",
-    category: "Time Comparison",
-    icon: "historical",
-    description:
-      "Compare traffic patterns across custom date ranges and multi-day peak-hour baselines.",
-    keyDimensions: "Date-range selector · Multi-day comparison",
-    accent: "neutral",
-  },
-  {
     id: "short-term-forecasting",
     title: "Forecasting",
     category: "Predictive Horizon",
@@ -440,3 +432,177 @@ export const UPCOMING_MODULES: readonly UpcomingModuleCard[] = [
     accent: "brand",
   },
 ];
+
+export const HISTORICAL_AVAILABLE_START_IST = "2026-12-04";
+export const HISTORICAL_AVAILABLE_END_IST = "2026-12-17";
+
+export const HISTORICAL_PROVENANCE: SimulationProvenance = {
+  isSimulated: true,
+  dataSource: "simulated",
+  modeLabel: "Simulated Dataset",
+  regionLabel: "Bengaluru Demo Network",
+  sampleObservationTimestamp: "04–17 Dec 2026 (14-day archive)",
+  observationIntervalLabel: "15-min stored intervals",
+  sourceNote:
+    "14-day synthetic historical archive (04–17 Dec 2026 IST) aligned with the TrafficPulse backend schema. Not actual Bengaluru authority traffic measurements.",
+};
+
+export const HISTORICAL_DATE_PRESETS: readonly {
+  id: Exclude<HistoricalDatePresetId, "custom">;
+  label: string;
+  startDateIst: string;
+  endDateIst: string;
+}[] = [
+  {
+    id: "latest_day",
+    label: "Latest Available Day (17 Dec)",
+    startDateIst: "2026-12-17",
+    endDateIst: "2026-12-17",
+  },
+  {
+    id: "last_7_days",
+    label: "Last 7 Available Days (11–17 Dec)",
+    startDateIst: "2026-12-11",
+    endDateIst: "2026-12-17",
+  },
+  {
+    id: "all_14_days",
+    label: "All 14 Available Days (04–17 Dec)",
+    startDateIst: "2026-12-04",
+    endDateIst: "2026-12-17",
+  },
+];
+
+function getDiurnalCurveForIstMinute(minuteOfDay: number): number {
+  const hour = minuteOfDay / 60;
+  if (hour < 5.5) return 0.18;
+  if (hour < 7.0) return 0.18 + ((hour - 5.5) / 1.5) * 0.38;
+  if (hour < 11.0) {
+    // Morning peak centered ~09:15 IST
+    const p = (hour - 7.0) / 4.0;
+    return 0.56 + Math.sin(p * Math.PI) * 0.58;
+  }
+  if (hour < 16.5) {
+    // Midday moderate flow
+    const p = (hour - 11.0) / 5.5;
+    return 0.56 + Math.sin(p * Math.PI) * 0.12;
+  }
+  if (hour < 21.25) {
+    // Evening peak centered ~18:45 IST
+    const p = (hour - 16.5) / 4.75;
+    return 0.6 + Math.sin(p * Math.PI) * 0.62;
+  }
+  if (hour < 22.75) {
+    return 0.6 - ((hour - 21.25) / 1.5) * 0.34;
+  }
+  return 0.24;
+}
+
+function deterministicJitter(dayIdx: number, slotIdx: number, jIdx: number): number {
+  const hash = Math.sin((dayIdx + 1) * 19.37 + (slotIdx + 1) * 7.13 + (jIdx + 1) * 31.7);
+  return 0.94 + ((hash + 1) / 2) * 0.12; // [0.94, 1.06]
+}
+
+let cachedHistoricalArchive: HistoricalDatasetArchive | null = null;
+
+/**
+ * Generates a coherent, deterministic 14-day simulated archive (`2026-12-04` to
+ * `2026-12-17` IST) that embeds `SIMULATED_DASHBOARD_DATASET.observations`
+ * verbatim for `2026-12-17 07:00–11:00 IST`.
+ */
+export function getSimulatedHistoricalArchive(): HistoricalDatasetArchive {
+  if (cachedHistoricalArchive) {
+    return cachedHistoricalArchive;
+  }
+
+  const junctionById = new Map(DEMO_JUNCTIONS.map((j) => [j.id, j]));
+  const sampleLookup = new Map<string, ObservationIntervalRecord>();
+  for (const obs of SIMULATED_DASHBOARD_DATASET.observations) {
+    sampleLookup.set(`${obs.junctionId}|${obs.intervalStart}`, obs);
+  }
+
+  // 2026-12-04 00:00 IST in UTC = 2026-12-03T18:30:00.000Z
+  const archiveStartUtcMs = Date.parse("2026-12-03T18:30:00.000Z");
+  const totalDays = 14;
+  const slotsPerDay = 96; // 15-minute intervals
+  const fifteenMinMs = 15 * 60 * 1000;
+
+  const observations: ObservationIntervalRecord[] = [];
+
+  for (let dayIdx = 0; dayIdx < totalDays; dayIdx += 1) {
+    // 2026-12-04 is Friday (dayIdx 0): Sat=1, Sun=2, Sat=8, Sun=9
+    const dow = (5 + dayIdx) % 7; // 0=Sun..6=Sat
+    const isWeekend = dow === 0 || dow === 6;
+    const dayFactor = isWeekend ? 0.81 : 0.97 + ((dayIdx % 3) - 1) * 0.03;
+
+    for (let slotIdx = 0; slotIdx < slotsPerDay; slotIdx += 1) {
+      const startMs = archiveStartUtcMs + (dayIdx * slotsPerDay + slotIdx) * fifteenMinMs;
+      const endMs = startMs + fifteenMinMs;
+      const intervalStart = new Date(startMs).toISOString();
+      const intervalEnd = new Date(endMs).toISOString();
+      const diurnal = getDiurnalCurveForIstMinute(slotIdx * 15);
+
+      JUNCTION_DEMAND_SEEDS.forEach((seed, jIdx) => {
+        const existingSample = sampleLookup.get(`${seed.junctionId}|${intervalStart}`);
+        if (existingSample) {
+          observations.push(existingSample);
+          return;
+        }
+
+        const junctionType =
+          junctionById.get(seed.junctionId)?.junctionType ?? "signalized_4way";
+        const multiplier =
+          diurnal * dayFactor * deterministicJitter(dayIdx, slotIdx, jIdx);
+
+        const scale = (base: number) => Math.max(0, Math.round(base * multiplier));
+        const vehicleCategoryTotals: Record<VehicleCategoryCode, number> = {
+          car: scale(seed.baseTotals.car),
+          two_wheeler: scale(seed.baseTotals.two_wheeler),
+          three_wheeler: scale(seed.baseTotals.three_wheeler),
+          bus: scale(seed.baseTotals.bus),
+          lcv: scale(seed.baseTotals.lcv),
+          truck: scale(seed.baseTotals.truck),
+          bicycle: scale(seed.baseTotals.bicycle),
+        };
+
+        const totalVehicles =
+          vehicleCategoryTotals.car +
+          vehicleCategoryTotals.two_wheeler +
+          vehicleCategoryTotals.three_wheeler +
+          vehicleCategoryTotals.bus +
+          vehicleCategoryTotals.lcv +
+          vehicleCategoryTotals.truck +
+          vehicleCategoryTotals.bicycle;
+
+        const congestionIdx = Number(
+          Math.min(1.12, seed.baseCongestionIndex * multiplier * 0.95).toFixed(2)
+        );
+        const speedKmh = Number(
+          Math.max(10.5, seed.baseSpeedKmh * (1.22 - multiplier * 0.24)).toFixed(1)
+        );
+
+        observations.push({
+          observationId: `hist-${seed.junctionId}-d${String(dayIdx + 1).padStart(2, "0")}-s${String(slotIdx + 1).padStart(2, "0")}`,
+          junctionId: seed.junctionId,
+          intervalStart,
+          intervalEnd,
+          congestionIndex: congestionIdx,
+          averageSpeedKmh: speedKmh,
+          vehicleCategoryTotals,
+          turningMovements: allocateTurningCounts(totalVehicles, junctionType, slotIdx),
+        });
+      });
+    }
+  }
+
+  cachedHistoricalArchive = {
+    provenance: HISTORICAL_PROVENANCE,
+    junctions: DEMO_JUNCTIONS,
+    observations,
+    availableStartDateIst: HISTORICAL_AVAILABLE_START_IST,
+    availableEndDateIst: HISTORICAL_AVAILABLE_END_IST,
+    storedIntervalMinutes: 15,
+  };
+
+  return cachedHistoricalArchive;
+}

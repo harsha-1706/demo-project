@@ -66,8 +66,8 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
   {
     id: "traffic-analytics",
     label: "Traffic Analytics",
-    href: null,
-    status: "upcoming",
+    href: "/analytics",
+    status: "active",
     targetStage: "FE-04",
     description: "Historical volume trends and multi-day comparisons",
   },

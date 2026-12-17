@@ -13,6 +13,14 @@ export type TurningDirection = "left" | "straight" | "right";
 
 export type AggregationIntervalMinutes = 15 | 30 | 60;
 
+export type HistoricalAggregationInterval = 15 | 30 | 60 | 1440;
+
+export type HistoricalDatePresetId =
+  | "latest_day"
+  | "last_7_days"
+  | "all_14_days"
+  | "custom";
+
 export type ObservationWindowId = "full" | "morning_peak" | "early_ramp";
 
 export interface VehicleCategoryDefinition {
@@ -265,4 +273,163 @@ export interface UpcomingModuleCard {
   description: string;
   keyDimensions: string;
   accent: "brand" | "forecast" | "neutral";
+}
+
+export interface HistoricalDatasetArchive {
+  provenance: SimulationProvenance;
+  junctions: readonly JunctionMetadata[];
+  observations: readonly ObservationIntervalRecord[];
+  availableStartDateIst: string; // YYYY-MM-DD
+  availableEndDateIst: string; // YYYY-MM-DD
+  storedIntervalMinutes: 15;
+}
+
+export interface HistoricalFilterState {
+  presetId: HistoricalDatePresetId;
+  startDateIst: string; // YYYY-MM-DD
+  endDateIst: string; // YYYY-MM-DD (inclusive calendar day in UI)
+  junctionId: string; // "all" or JunctionMetadata.id
+  categoryCode: "all" | VehicleCategoryCode;
+  intervalMinutes: HistoricalAggregationInterval;
+  comparisonJunctionIds: string[];
+  tableSortBy: "timestamp" | "vehicles";
+  tableSortOrder: "desc" | "asc";
+  tablePage: number;
+}
+
+export interface HistoricalValidationResult {
+  valid: boolean;
+  errorCode:
+    | "INVALID_DATE_FORMAT"
+    | "INVALID_DATE_RANGE"
+    | "DATE_RANGE_TOO_LARGE"
+    | "UNSUPPORTED_AGGREGATION_INTERVAL"
+    | "INVALID_JUNCTION"
+    | null;
+  errorMessage: string | null;
+  daySpan: number;
+}
+
+export interface HistoricalTrendPoint {
+  bucketStart: string;
+  bucketEnd: string;
+  labelIst: string;
+  fullLabelIst: string;
+  totalVehicles: number;
+  observationCount: number;
+  averageCongestionIndex: number | null;
+  vehicleCategoryTotals: Record<VehicleCategoryCode, number>;
+}
+
+export interface PeakHourSlot {
+  hourIst: number;
+  hourLabel: string;
+  totalVehicles: number;
+  averageVehiclesPerDay: number;
+  observedDaysCount: number;
+}
+
+export interface JunctionComparisonSeriesPoint {
+  bucketStart: string;
+  labelIst: string;
+  fullLabelIst: string;
+  valuesByJunction: Record<string, number | null>;
+}
+
+export interface CongestionHeatmapColumn {
+  key: string;
+  label: string;
+  fullLabel: string;
+}
+
+export interface CongestionHeatmapCell {
+  columnKey: string;
+  junctionId: string;
+  averageCongestionIndex: number | null;
+  congestionLevel: CongestionLevel;
+  observedVehicles: number;
+  observationCount: number;
+}
+
+export interface CongestionHeatmapRow {
+  junctionId: string;
+  code: string;
+  name: string;
+  cells: CongestionHeatmapCell[];
+}
+
+export interface HistoricalPeriodComparison {
+  status: "available" | "insufficient_data";
+  reason: string | null;
+  currentLabel: string;
+  previousLabel: string;
+  currentVehicles: number;
+  previousVehicles: number;
+  absoluteDelta: number;
+  percentageDelta: number | null;
+  currentCoveragePct: number;
+  previousCoveragePct: number;
+}
+
+export interface HistoricalObservationTableRow {
+  observationId: string;
+  junctionId: string;
+  junctionCode: string;
+  junctionName: string;
+  intervalStart: string;
+  intervalEnd: string;
+  timestampLabelIst: string;
+  observedVehicles: number;
+  dominantCategoryLabel: string;
+  dominantCategoryCount: number;
+  congestionIndex: number | null;
+  congestionLevel: CongestionLevel;
+  intervalMinutes: 15;
+}
+
+export interface HistoricalInsightItem {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+}
+
+export interface ComputedHistoricalAnalyticsView {
+  validation: HistoricalValidationResult;
+  summary: {
+    totalObservedVehicles: number;
+    averageVehiclesPerInterval: number;
+    intervalCount: number;
+    observedDaysCount: number;
+    busiestPeriodLabel: string | null;
+    busiestPeriodVehicles: number;
+    highestVolumeJunction: {
+      junctionId: string;
+      code: string;
+      name: string;
+      vehicles: number;
+    } | null;
+  };
+  trendPoints: HistoricalTrendPoint[];
+  peakHours: PeakHourSlot[];
+  isSingleDayView: boolean;
+  comparisonSeries: {
+    columns: JunctionComparisonSeriesPoint[];
+    activeJunctionIds: string[];
+  };
+  heatmap: {
+    columns: CongestionHeatmapColumn[];
+    rows: CongestionHeatmapRow[];
+    hasCongestionData: boolean;
+  };
+  periodComparison: HistoricalPeriodComparison;
+  insights: HistoricalInsightItem[];
+  table: {
+    rows: HistoricalObservationTableRow[];
+    totalRows: number;
+    totalPages: number;
+    currentPage: number;
+  };
+  selectedScopeLabel: string;
+  selectedCategoryLabel: string;
 }

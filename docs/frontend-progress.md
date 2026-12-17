@@ -1,6 +1,6 @@
 # TrafficPulse Frontend Progress
 
-> **Checkpoint (`GIT-01`):** `FE-01`, `FE-01.1`, `FE-02`, `FE-03`, and `QA-01` verified (`typecheck`, `lint`, `build`, `verify-analytics.cjs`, and Chrome reduced-motion/desktop/mobile checks passing) and checkpointed on `nihal-frontend` prior to synchronizing with `origin/develop` (`0a75539`).
+> **Checkpoint (`FE-04`):** `FE-01` through `FE-04` implemented on `nihal-frontend` (synchronized with `origin/develop` `0a75539`), with `Traffic Analytics` (`/analytics`) active in the sidebar and verified via TypeScript, ESLint, production build, and reconciliation tests.
 
 ## Development Increment
 
@@ -91,7 +91,44 @@
 
 ## Pending Next Increment
 
-- **FE-04 (Planned):** Historical Traffic Trends (date-range selection, time-window comparison, peak-hour baselines).
+- **FE-05 (Planned):** Traffic Simulation Interface (scenario selection, play/pause/reset/speed controls, synchronized dashboard updates).
+
+---
+
+## Stage FE-04 — Historical Traffic Analytics
+
+- **Objective:** Implement a dedicated `/analytics` module for multi-day simulated trend exploration, peak-hour analysis, junction comparison, 7-class category trends, congestion history heatmap, equivalent period comparison, and paginated observations.
+- **Historical Date Coverage:** `2026-12-04` through `2026-12-17` IST (`14` days × `96` fifteen-minute intervals × `6` junctions = `8,064` deterministic records), embedding `SIMULATED_DASHBOARD_DATASET` verbatim for `17 Dec 07:00–11:00 IST`.
+
+### Implemented Components & Architecture
+
+- **Route & Navigation:** Added [apps/web/src/app/analytics/page.tsx](file:///d:/demo/apps/web/src/app/analytics/page.tsx) and activated `Traffic Analytics` (`/analytics`) in `src/lib/design-tokens.ts` (removed `Soon` badge).
+- **Data & Validation (`src/types/traffic.ts`, `src/data/simulated-analytics.ts`, `src/lib/analytics-transforms.ts`, `src/lib/api-client.ts`):**
+  - Enforces backend constraints: `end >= start`, max `31`-day query range (`DATE_RANGE_TOO_LARGE`), `15|30|60|1440` minute IST-aligned aggregation buckets, and guard against intervals finer than stored observations (`UNSUPPORTED_AGGREGATION_INTERVAL`).
+- **UI Components (`src/components/analytics/`):**
+  - `HistoricalFiltersBar.tsx`: Anchored presets (`Latest Day`, `Last 7 Days`, `All 14 Days`), custom `Start`/`End` IST date inputs, junction & vehicle-category selectors, `15m|30m|60m|1d` intervals, validation alerts, and `Reset Filters`.
+  - `HistoricalTrendChart.tsx`: Recharts orange `AreaChart` with non-interpolated missing-data handling and reconciled totals.
+  - `PeakHourAnalysisChart.tsx`: Hourly IST demand `BarChart` distinguishing single-day totals from multi-day averages.
+  - `VehicleCategoryTrendsChart.tsx`: 7-class stacked `BarChart` keeping raw vehicle counts distinct from PCU weights.
+  - `JunctionTrendComparisonChart.tsx`: Multi-series `LineChart` with toggleable junction code chips (`connectNulls={false}`).
+  - `CongestionHeatmap.tsx`: Accessible matrix (`L`/`M`/`H`/`S`/`—`) with horizontal scroll and tooltips.
+  - `PeriodComparisonAndInsights.tsx`: Preceding equivalent-window comparison (`>= 50%` coverage guard, zero-denominator safe) and rule-based analytical summary (no AI/LLM).
+  - `HistoricalObservationTable.tsx`: Sortable (`Timestamp`, `Observed Vehicles`), paginated (`10` rows/page) interval table.
+
+### Files Created & Modified in FE-04
+
+- **Created:** `apps/web/src/app/analytics/page.tsx`, `apps/web/src/components/analytics/HistoricalFiltersBar.tsx`, `apps/web/src/components/analytics/HistoricalTrendChart.tsx`, `apps/web/src/components/analytics/PeakHourAnalysisChart.tsx`, `apps/web/src/components/analytics/VehicleCategoryTrendsChart.tsx`, `apps/web/src/components/analytics/JunctionTrendComparisonChart.tsx`, `apps/web/src/components/analytics/CongestionHeatmap.tsx`, `apps/web/src/components/analytics/PeriodComparisonAndInsights.tsx`, `apps/web/src/components/analytics/HistoricalObservationTable.tsx`, `apps/web/src/components/analytics/HistoricalAnalyticsView.tsx`
+- **Modified:** `apps/web/src/types/traffic.ts`, `apps/web/src/data/simulated-analytics.ts`, `apps/web/src/lib/analytics-transforms.ts`, `apps/web/src/lib/api-client.ts`, `apps/web/src/lib/design-tokens.ts`, `docs/frontend-progress.md`
+
+### FE-04 Verification Results & Limitations
+
+- `pnpm.cmd --dir apps/web run typecheck`: **Passed** (exit code `0`).
+- `pnpm.cmd --dir apps/web run lint`: **Passed** (exit code `0`, 0 warnings).
+- `pnpm.cmd --dir apps/web run build`: **Passed** (`next build`, static routes `/`, `/_not-found`, `/analytics`, `/icon.svg`, `/junctions`, `/turning-patterns`).
+- `verify-analytics.cjs`: **Passed** (`ALL_FE04_HISTORICAL_AND_REGRESSION_ASSERTIONS_PASSED`; 7-day summary `1,012,837` vehicles across `168` IST hourly buckets, `+8,760 (+0.9%)` vs preceding 7 days, plus invalid date, `>31`-day, finer-interval, empty-period, and zero-denominator assertions).
+- Live dev server (`http://localhost:3100`): `/`, `/junctions`, `/turning-patterns`, and `/analytics` all returned HTTP `200` with verified SSR HTML (`Historical Traffic Analytics`, `1,012,837`, heatmap, comparison, table).
+- **Browser Automation Limitation:** Interactive Chrome DevTools inspection could not connect during this verification step because Chrome was closed (`DevToolsActivePort` not found); manual Chrome visual/responsive/tooltip verification of `/analytics` is recommended at `http://localhost:3100/analytics`.
+- **FE-06 Readiness:** Historical UI is wired through `getHistoricalDatasetArchive()` in `src/lib/api-client.ts`; FE-06 will connect `/api/v1/analytics/traffic-trends`, `/api/v1/analytics/congestion`, and `/api/v1/analytics/vehicle-distribution` with UTC start/end params and UUID junction IDs.
 
 ---
 
