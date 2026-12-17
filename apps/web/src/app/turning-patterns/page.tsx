@@ -2,21 +2,23 @@ import { Suspense } from "react";
 import { AnalyticsLoadingState } from "@/components/dashboard/AnalyticsStates";
 import { AppShell } from "@/components/layout/AppShell";
 import { TurningPatternsView } from "@/components/turning/TurningPatternsView";
-import { getDashboardAnalyticsDataset } from "@/lib/api-client";
+import { buildLiveProvenance } from "@/lib/api-mappers";
 
-export default async function TurningPatternsPage() {
-  const dataset = await getDashboardAnalyticsDataset();
+export default function TurningPatternsPage() {
+  const provenance = buildLiveProvenance({
+    intervalLabel: "Live REST · PostgreSQL",
+  });
 
   return (
     <AppShell
       activeNavId="turning-patterns"
-      provenance={dataset.provenance}
+      provenance={provenance}
       breadcrumbLabel="Turning Patterns"
       pageTitle="Turning Pattern Analytics"
-      pageDescription="Understand vehicle movement patterns and directional traffic distribution across monitored junctions."
+      pageDescription="Understand directional turning movement distribution across monitored junctions via live REST APIs."
     >
       <Suspense fallback={<AnalyticsLoadingState heightClass="h-[360px]" />}>
-        <TurningPatternsView dataset={dataset} />
+        <TurningPatternsView />
       </Suspense>
     </AppShell>
   );

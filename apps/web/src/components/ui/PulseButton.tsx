@@ -16,6 +16,7 @@ interface PulseButtonBaseProps {
 interface PulseButtonAsButton extends PulseButtonBaseProps {
   href?: undefined;
   type?: "button" | "submit" | "reset";
+  disabled?: boolean;
   onClick?: () => void;
   ariaExpanded?: boolean;
   ariaControls?: string;
@@ -51,13 +52,20 @@ export function PulseButton(props: PulseButtonProps) {
     className = "",
   } = props;
 
-  const sharedClasses = `group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-lg px-4 py-2 text-sm font-medium shadow-xs transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 ${VARIANT_BASE[variant]} ${className}`;
+  const isDisabled = !("href" in props && typeof props.href === "string") && Boolean(props.disabled);
+  const sharedClasses = `group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-lg px-4 py-2 text-sm font-medium shadow-xs transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 motion-reduce:transition-none ${
+    isDisabled
+      ? "cursor-not-allowed opacity-60"
+      : "hover:-translate-y-0.5 hover:shadow-sm active:translate-y-0 active:scale-[0.98] motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100"
+  } ${VARIANT_BASE[variant]} ${className}`;
 
   const innerContent = (
     <>
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 origin-left scale-x-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-100 group-focus-visible:scale-x-100 motion-reduce:hidden ${VARIANT_SWEEP[variant]}`}
+        className={`pointer-events-none absolute inset-0 origin-left scale-x-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isDisabled ? "" : "group-hover:scale-x-100 group-focus-visible:scale-x-100"
+        } motion-reduce:hidden ${VARIANT_SWEEP[variant]}`}
       />
       <span className="relative z-10 inline-flex items-center gap-2">
         <span>{children}</span>
@@ -82,6 +90,7 @@ export function PulseButton(props: PulseButtonProps) {
   return (
     <button
       type={props.type ?? "button"}
+      disabled={props.disabled}
       onClick={props.onClick}
       aria-expanded={props.ariaExpanded}
       aria-controls={props.ariaControls}

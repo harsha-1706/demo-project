@@ -8,7 +8,7 @@ describe('Environment configuration validation', () => {
 
     assert.equal(config.nodeEnv, 'development');
     assert.equal(config.port, 5000);
-    assert.deepEqual(config.corsOrigins, ['http://localhost:5173']);
+    assert.deepEqual(config.corsOrigins, ['http://localhost:3000', 'http://localhost:5173']);
     assert.equal(config.supabaseUrl, null);
     assert.equal(config.supabaseServiceRoleKey, null);
     assert.equal(config.supabaseConfigured, false);

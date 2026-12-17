@@ -1,13 +1,9 @@
 "use client";
 
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
-import { OBSERVATION_WINDOWS } from "@/data/simulated-analytics";
-import type {
-  AggregationIntervalMinutes,
-  JunctionMetadata,
-  ObservationFilterState,
-  ObservationWindowId,
-} from "@/types/traffic";
+import type { LiveTimeWindowId, LiveTimeWindowOption } from "@/lib/api-mappers";
+import type { JunctionDto } from "@/types/api";
+import type { AggregationIntervalMinutes } from "@/types/traffic";
 
 const INTERVAL_OPTIONS: readonly {
   value: AggregationIntervalMinutes;
@@ -18,18 +14,27 @@ const INTERVAL_OPTIONS: readonly {
   { value: 60, label: "60 min" },
 ];
 
+export interface LiveObservationFilterState {
+  junctionId: string;
+  windowId: LiveTimeWindowId;
+  intervalMinutes: AggregationIntervalMinutes;
+  junctionSort: "desc" | "asc";
+}
+
 interface ObservationFiltersProps {
-  junctions: readonly JunctionMetadata[];
-  filters: ObservationFilterState;
+  junctions: readonly JunctionDto[];
+  windowOptions: readonly LiveTimeWindowOption[];
+  filters: LiveObservationFilterState;
   isDefaultFilters: boolean;
   onChangeJunction: (junctionId: string) => void;
-  onChangeWindow: (windowId: ObservationWindowId) => void;
+  onChangeWindow: (windowId: LiveTimeWindowId) => void;
   onChangeInterval: (intervalMinutes: AggregationIntervalMinutes) => void;
   onReset: () => void;
 }
 
 export function ObservationFilters({
   junctions,
+  windowOptions,
   filters,
   isDefaultFilters,
   onChangeJunction,
@@ -85,11 +90,11 @@ export function ObservationFilters({
               id="filter-window"
               value={filters.windowId}
               onChange={(e) =>
-                onChangeWindow(e.target.value as ObservationWindowId)
+                onChangeWindow(e.target.value as LiveTimeWindowId)
               }
               className="h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] transition-colors hover:border-[#CBD5E1] focus:border-[#FF6B00] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/20"
             >
-              {OBSERVATION_WINDOWS.map((win) => (
+              {windowOptions.map((win) => (
                 <option key={win.id} value={win.id}>
                   {win.label}
                 </option>

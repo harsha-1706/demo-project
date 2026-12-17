@@ -1,19 +1,21 @@
-import { HistoricalAnalyticsView } from "@/components/analytics/HistoricalAnalyticsView";
+import { TrafficAnalyticsView } from "@/components/analytics/TrafficAnalyticsView";
 import { AppShell } from "@/components/layout/AppShell";
-import { getHistoricalDatasetArchive } from "@/lib/api-client";
+import { buildLiveProvenance } from "@/lib/api-mappers";
 
-export default async function HistoricalAnalyticsPage() {
-  const archive = await getHistoricalDatasetArchive();
+export default function HistoricalAnalyticsPage() {
+  const provenance = buildLiveProvenance({
+    intervalLabel: "Live REST · PostgreSQL",
+  });
 
   return (
     <AppShell
       activeNavId="traffic-analytics"
-      provenance={archive.provenance}
+      provenance={provenance}
       breadcrumbLabel="Traffic Analytics"
-      pageTitle="Historical Traffic Analytics"
-      pageDescription="Analyze multi-day simulated traffic trends, peak-hour demand, fleet composition, and congestion history across Bengaluru demo junctions."
+      pageTitle="Traffic Trends & Congestion Analytics"
+      pageDescription="Analyze multi-interval simulated traffic volumes, 7-category fleet composition, speed estimates, and congestion patterns."
     >
-      <HistoricalAnalyticsView archive={archive} />
+      <TrafficAnalyticsView />
     </AppShell>
   );
 }

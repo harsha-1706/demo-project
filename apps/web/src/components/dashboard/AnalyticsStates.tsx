@@ -1,5 +1,50 @@
-import { BarChart2 } from "lucide-react";
+import { AlertCircle, BarChart2, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { PulseButton } from "@/components/ui/PulseButton";
+
+interface AnalyticsErrorStateProps {
+  title?: string;
+  message: string;
+  code?: string;
+  onRetry?: () => void;
+}
+
+export function AnalyticsErrorState({
+  title = "Unable to load live traffic analytics",
+  message,
+  code,
+  onRetry,
+}: AnalyticsErrorStateProps) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-6 py-8 text-center"
+    >
+      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#FECACA] bg-white text-[#DC2626] shadow-xs">
+        <AlertCircle className="h-5 w-5" aria-hidden="true" />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <h4 className="text-sm font-semibold text-[#111827]">{title}</h4>
+        {code ? (
+          <Badge tone="high" className="font-mono text-[11px]">
+            {code}
+          </Badge>
+        ) : null}
+      </div>
+      <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[#7F1D1D]">
+        {message}
+      </p>
+      {onRetry ? (
+        <div className="mt-4">
+          <PulseButton variant="outline" showArrow={false} onClick={onRetry}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Retry API Request</span>
+          </PulseButton>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 interface AnalyticsEmptyStateProps {
   title: string;

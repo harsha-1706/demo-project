@@ -1,17 +1,15 @@
 import { OverviewDashboard } from "@/components/dashboard/OverviewDashboard";
 import { AppShell } from "@/components/layout/AppShell";
-import { UPCOMING_MODULES } from "@/data/simulated-analytics";
-import { getDashboardAnalyticsDataset } from "@/lib/api-client";
+import { buildLiveProvenance } from "@/lib/api-mappers";
 
-export default async function HomePage() {
-  const dataset = await getDashboardAnalyticsDataset();
+export default function HomePage() {
+  const provenance = buildLiveProvenance({
+    intervalLabel: "Live REST · PostgreSQL",
+  });
 
   return (
-    <AppShell activeNavId="overview" provenance={dataset.provenance}>
-      <OverviewDashboard
-        dataset={dataset}
-        upcomingModules={UPCOMING_MODULES}
-      />
+    <AppShell activeNavId="overview" provenance={provenance}>
+      <OverviewDashboard />
     </AppShell>
   );
 }

@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "TrafficPulse | Intelligent Urban Traffic Analytics",
   description:
-    "Understand Traffic. Anticipate Congestion. Decision-support mobility analytics by Team TRINETRA-X.",
+    "Understand Traffic. Anticipate Congestion. Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

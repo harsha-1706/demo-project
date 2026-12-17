@@ -227,7 +227,7 @@ export function Sidebar({
               Understand Traffic. Anticipate Congestion.
             </p>
             <div className="mt-2 border-t border-[#2E2E2E] pt-2 text-xs text-[#94A3B8]">
-              Team TRINETRA-X &middot; YUGMORA 2026
+              TrafficPulse &middot; Mobility Tech Demo
             </div>
           </div>
         )}
