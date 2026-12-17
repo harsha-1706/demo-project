@@ -322,9 +322,14 @@ export async function generateShortTermForecasts(supabaseClient, rawInput) {
  * GET /api/v1/forecasts
  */
 export async function listForecasts(supabaseClient, query = {}) {
-  const filters = parseAnalyticsFilters(query, { allowJunctionId: true, allowLimit: true });
+  const filters = parseAnalyticsFilters(query, {
+    allowJunctionId: true,
+    allowLimit: true,
+    defaultLimit: DEFAULT_FORECAST_LIMIT,
+    maxLimit: MAX_FORECAST_LIMIT,
+  });
   const horizonMinutes = parseHorizonMinutes(query.horizonMinutes, false);
-  const limit = Math.min(MAX_FORECAST_LIMIT, query.limit ? filters.limit : DEFAULT_FORECAST_LIMIT);
+  const limit = filters.limit;
 
   if (filters.junctionId) {
     const junction = await findActiveJunctionById(supabaseClient, filters.junctionId);
@@ -437,9 +442,14 @@ export async function listJunctionForecasts(supabaseClient, junctionIdParam, que
  * GET /api/v1/forecasts/compare
  */
 export async function compareForecastsWithObservations(supabaseClient, query = {}) {
-  const filters = parseAnalyticsFilters(query, { allowJunctionId: true, allowLimit: true });
+  const filters = parseAnalyticsFilters(query, {
+    allowJunctionId: true,
+    allowLimit: true,
+    defaultLimit: DEFAULT_FORECAST_LIMIT,
+    maxLimit: MAX_FORECAST_LIMIT,
+  });
   const horizonMinutes = parseHorizonMinutes(query.horizonMinutes, false);
-  const limit = Math.min(MAX_FORECAST_LIMIT, query.limit ? filters.limit : DEFAULT_FORECAST_LIMIT);
+  const limit = filters.limit;
 
   if (filters.junctionId) {
     const junction = await findActiveJunctionById(supabaseClient, filters.junctionId);

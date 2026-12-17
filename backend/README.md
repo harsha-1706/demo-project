@@ -2,8 +2,8 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.6 — Short-Term Traffic Forecasting Engine & Forecast API):**
-> Adds an interpretable statistical baseline forecasting engine (`weighted_diurnal_trend_v1`), atomic PostgreSQL forecast persistence (`supabase/migrations/20261217000400_forecast_atomic_rpc.sql`), and forecast generation, query, and evaluation APIs (`/api/v1/forecasts/*`). **Advanced ML models and frontend UI integration are deferred to subsequent phases.**
+> **Current Phase (4.7 — API Contract Verification, Postman Collection & Integration Readiness):**
+> Documents and verifies all 18 implemented REST endpoints with an OpenAPI 3.1 specification ([openapi.json](docs/openapi.json)), Postman collection & environment ([TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json)), and Frontend Integration Guide ([FRONTEND_INTEGRATION_GUIDE.md](docs/FRONTEND_INTEGRATION_GUIDE.md)). **Frontend UI and advanced ML are deferred to subsequent phases.**
 
 ---
 
@@ -15,6 +15,12 @@ backend/
   package-lock.json
   .env.example
   README.md
+  docs/
+    FRONTEND_INTEGRATION_GUIDE.md
+    openapi.json
+  postman/
+    TrafficPulse_Local.postman_environment.example.json
+    TrafficPulse_Mobility_Demo_API.postman_collection.json
   src/
     app.js
     server.js
@@ -63,6 +69,7 @@ backend/
       errors.js
   tests/
     analytics.test.js
+    contracts.test.js
     env.test.js
     forecasts.test.js
     health.test.js
@@ -252,6 +259,16 @@ Sample `POST /api/v1/forecasts/generate` request:
   "horizonMinutes": 60
 }
 ```
+
+---
+
+## API Documentation, Postman & Frontend Integration
+
+- **OpenAPI 3.1 Specification:** [docs/openapi.json](docs/openapi.json) (machine-readable OpenAPI 3.1.0 contract covering all 18 endpoints; Swagger UI runtime middleware is intentionally omitted to avoid extra runtime dependencies).
+- **Postman Collection:** [postman/TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json) (8 folders, 19 requests with `pm.test` assertions).
+- **Postman Local Environment Example:** [postman/TrafficPulse_Local.postman_environment.example.json](postman/TrafficPulse_Local.postman_environment.example.json) (`baseUrl = http://localhost:5000`, zero secrets).
+- **Frontend Integration Guide:** [docs/FRONTEND_INTEGRATION_GUIDE.md](docs/FRONTEND_INTEGRATION_GUIDE.md).
+- **Contract Consistency Note:** Resource/analytics/forecast endpoints use `{ success, data, meta }`, while `/api/v1/health` and `/api/v1/health/database` preserve their flat Phase 4.1 health envelope. All errors use `{ success: false, error: { code, message }, timestamp }`. `GET /api/v1/forecasts` and `/compare` enforce `400 INVALID_LIMIT` when `limit > 500` (matching `/analytics/traffic-trends` at `1000`).
 
 ---
 

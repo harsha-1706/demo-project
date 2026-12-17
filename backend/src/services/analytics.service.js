@@ -53,6 +53,8 @@ export function parseAnalyticsFilters(query = {}, options = {}) {
     allowJunctionId = true,
     allowIntervalMinutes = false,
     allowLimit = false,
+    maxLimit = MAX_TREND_LIMIT,
+    defaultLimit = DEFAULT_TREND_LIMIT,
   } = options;
 
   const startDate = parseOptionalIsoTimestamp(query.start, 'start', 'INVALID_START_TIMESTAMP');
@@ -96,22 +98,22 @@ export function parseAnalyticsFilters(query = {}, options = {}) {
     }
   }
 
-  let limit = DEFAULT_TREND_LIMIT;
+  let limit = Math.min(defaultLimit, maxLimit);
   if (allowLimit && query.limit !== undefined && String(query.limit).trim() !== '') {
     const rawLimit = String(query.limit).trim();
     if (!/^\d+$/.test(rawLimit)) {
       throw createAppError(
         400,
         'INVALID_LIMIT',
-        `limit must be an integer between 1 and ${MAX_TREND_LIMIT}.`,
+        `limit must be an integer between 1 and ${maxLimit}.`,
       );
     }
     limit = Number(rawLimit);
-    if (limit < 1 || limit > MAX_TREND_LIMIT) {
+    if (limit < 1 || limit > maxLimit) {
       throw createAppError(
         400,
         'INVALID_LIMIT',
-        `limit must be an integer between 1 and ${MAX_TREND_LIMIT}.`,
+        `limit must be an integer between 1 and ${maxLimit}.`,
       );
     }
   }
