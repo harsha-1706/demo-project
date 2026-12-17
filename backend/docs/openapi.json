@@ -1,0 +1,744 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TrafficPulse Mobility Demo API",
+    "version": "1.0.0",
+    "description": "REST API for TrafficPulse, an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024. All traffic observations and forecasts are synthetic demo data (isSimulated=true / isPredicted=true) and do not represent real Bengaluru traffic measurements."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000",
+      "description": "Local Express development server"
+    }
+  ],
+  "tags": [
+    { "name": "Health", "description": "Backend and Supabase connectivity checks (read-only)" },
+    { "name": "Reference", "description": "Vehicle categories and junction network metadata (read-only)" },
+    { "name": "Simulation", "description": "Simulation scenarios and synthetic traffic generation" },
+    { "name": "Analytics", "description": "Historical traffic, congestion, and turning movement analytics (read-only)" },
+    { "name": "Forecasts", "description": "Statistical baseline short-term traffic forecasts and evaluation" }
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Backend HTTP availability check (no DB query)",
+        "responses": {
+          "200": {
+            "description": "Express server is running",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HealthResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/database": {
+      "get": {
+        "tags": ["Health"],
+        "summary": "Live read-only Supabase connectivity check against vehicle_categories",
+        "responses": {
+          "200": {
+            "description": "Supabase connected and 7 vehicle categories verified",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DatabaseHealthResponse" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/vehicle-categories": {
+      "get": {
+        "tags": ["Reference"],
+        "summary": "List all vehicle categories ordered by displayOrder",
+        "responses": {
+          "200": {
+            "description": "List of vehicle categories",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data", "meta"],
+                  "properties": {
+                    "success": { "type": "boolean", "const": true },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/VehicleCategory" } },
+                    "meta": { "$ref": "#/components/schemas/CountMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/junctions": {
+      "get": {
+        "tags": ["Reference"],
+        "summary": "List active traffic junctions ordered by name",
+        "responses": {
+          "200": {
+            "description": "List of active junctions (empty array if none exist)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data", "meta"],
+                  "properties": {
+                    "success": { "type": "boolean", "const": true },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Junction" } },
+                    "meta": { "$ref": "#/components/schemas/CountMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/junctions/{id}": {
+      "get": {
+        "tags": ["Reference"],
+        "summary": "Get a single active junction by UUID",
+        "parameters": [{ "$ref": "#/components/parameters/PathId" }],
+        "responses": {
+          "200": {
+            "description": "Active junction record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data", "meta"],
+                  "properties": {
+                    "success": { "type": "boolean", "const": true },
+                    "data": { "$ref": "#/components/schemas/Junction" },
+                    "meta": { "$ref": "#/components/schemas/BaseMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/simulation/scenarios": {
+      "get": {
+        "tags": ["Simulation"],
+        "summary": "List active synthetic simulation scenarios",
+        "responses": {
+          "200": {
+            "description": "Active simulation scenarios",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["success", "data", "meta"],
+                  "properties": {
+                    "success": { "type": "boolean", "const": true },
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/SimulationScenario" } },
+                    "meta": { "$ref": "#/components/schemas/SimulationMeta" }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/simulation/generate": {
+      "post": {
+        "tags": ["Simulation"],
+        "summary": "Generate and atomically persist synthetic traffic observations (DB write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SimulationGenerateRequest" },
+              "example": {
+                "startTimestamp": "2026-12-17T00:00:00.000Z",
+                "intervalCount": 4
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Simulated observations generated and persisted atomically",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SimulationGenerateResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/overview": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Overall dataset analytics summary",
+        "parameters": [
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Overview analytics summary",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/junctions/{id}": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Analytics summary for a single active junction",
+        "parameters": [
+          { "$ref": "#/components/parameters/PathId" },
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Single-junction analytics summary",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/traffic-trends": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "UTC time-bucketed traffic trends (excludes partial buckets)",
+        "parameters": [
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/AnalyticsIntervalQuery" },
+          { "$ref": "#/components/parameters/TrendsLimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complete time-bucketed trends",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/vehicle-distribution": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Vehicle category counts, percentage shares, and PCU contributions",
+        "parameters": [
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vehicle category distribution",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/congestion": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Congestion summary, junction rankings, and time-series",
+        "parameters": [
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/AnalyticsIntervalQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Congestion analysis",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/analytics/turning-movements": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Left, right, and straight turning movement totals and junction breakdown",
+        "parameters": [
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Turning movement analytics",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnalyticsEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/forecasts/generate": {
+      "post": {
+        "tags": ["Forecasts"],
+        "summary": "Generate and atomically store short-term statistical forecasts (DB write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ForecastGenerateRequest" },
+              "example": {
+                "startTimestamp": "2026-12-18T00:00:00.000Z",
+                "horizonMinutes": 60
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Forecasts generated and persisted atomically",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/forecasts": {
+      "get": {
+        "tags": ["Forecasts"],
+        "summary": "Query stored aggregate forecasts with nested category breakdowns",
+        "parameters": [
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/HorizonMinutesQuery" },
+          { "$ref": "#/components/parameters/ForecastLimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Forecast list",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/forecasts/compare": {
+      "get": {
+        "tags": ["Forecasts"],
+        "summary": "Compare stored forecasts against matching observations and compute MAE, RMSE, MAPE",
+        "parameters": [
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/HorizonMinutesQuery" },
+          { "$ref": "#/components/parameters/ForecastLimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comparison and evaluation metrics (or insufficient_data when unmatched)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/forecasts/junctions/{id}": {
+      "get": {
+        "tags": ["Forecasts"],
+        "summary": "List stored forecasts for a specific active junction",
+        "parameters": [
+          { "$ref": "#/components/parameters/PathId" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/StartQuery" },
+          { "$ref": "#/components/parameters/EndQuery" },
+          { "$ref": "#/components/parameters/HorizonMinutesQuery" },
+          { "$ref": "#/components/parameters/ForecastLimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Junction forecast records",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/forecasts/{id}": {
+      "get": {
+        "tags": ["Forecasts"],
+        "summary": "Get a single forecast record by UUID",
+        "parameters": [{ "$ref": "#/components/parameters/PathId" }],
+        "responses": {
+          "200": {
+            "description": "Single forecast record",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "PathId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "StartQuery": {
+        "name": "start",
+        "in": "query",
+        "required": false,
+        "description": "Inclusive UTC ISO-8601 start timestamp",
+        "schema": { "type": "string", "format": "date-time" }
+      },
+      "EndQuery": {
+        "name": "end",
+        "in": "query",
+        "required": false,
+        "description": "Exclusive UTC ISO-8601 end timestamp (max 31 days after start)",
+        "schema": { "type": "string", "format": "date-time" }
+      },
+      "JunctionIdQuery": {
+        "name": "junctionId",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "ScenarioIdQuery": {
+        "name": "scenarioId",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "AnalyticsIntervalQuery": {
+        "name": "intervalMinutes",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "enum": [15, 30, 60, 1440], "default": 60 }
+      },
+      "TrendsLimitQuery": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 500 }
+      },
+      "HorizonMinutesQuery": {
+        "name": "horizonMinutes",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "enum": [15, 30, 60, 120] }
+      },
+      "ForecastLimitQuery": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 200 }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Validation or malformed parameter error",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "NotFound": {
+        "description": "Requested resource not found",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "Conflict": {
+        "description": "Duplicate observation or forecast window conflict",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      },
+      "ServiceUnavailable": {
+        "description": "Database unconfigured or unreachable",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+      }
+    },
+    "schemas": {
+      "BaseMeta": {
+        "type": "object",
+        "required": ["apiVersion"],
+        "properties": { "apiVersion": { "type": "string", "const": "v1" } }
+      },
+      "CountMeta": {
+        "type": "object",
+        "required": ["count", "apiVersion"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "apiVersion": { "type": "string", "const": "v1" }
+        }
+      },
+      "SimulationMeta": {
+        "type": "object",
+        "required": ["apiVersion", "isSimulated"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "apiVersion": { "type": "string", "const": "v1" },
+          "isSimulated": { "type": "boolean", "const": true }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["success", "service", "status", "environment", "apiVersion", "database", "timestamp"],
+        "properties": {
+          "success": { "type": "boolean", "const": true },
+          "service": { "type": "string", "const": "trafficpulse-backend" },
+          "status": { "type": "string", "const": "ok" },
+          "environment": { "type": "string" },
+          "apiVersion": { "type": "string", "const": "v1" },
+          "database": { "type": "object" },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DatabaseHealthResponse": {
+        "type": "object",
+        "required": ["success", "service", "status", "environment", "apiVersion", "database", "timestamp"],
+        "properties": {
+          "success": { "type": "boolean", "const": true },
+          "service": { "type": "string", "const": "trafficpulse-backend" },
+          "status": { "type": "string", "const": "ok" },
+          "environment": { "type": "string" },
+          "apiVersion": { "type": "string", "const": "v1" },
+          "database": {
+            "type": "object",
+            "required": ["connected", "status", "verifiedTable", "vehicleCategoryCount", "expectedCategoriesVerified", "vehicleCategories"],
+            "properties": {
+              "connected": { "type": "boolean" },
+              "status": { "type": "string" },
+              "verifiedTable": { "type": "string" },
+              "vehicleCategoryCount": { "type": "integer" },
+              "expectedCategoriesVerified": { "type": "boolean" },
+              "vehicleCategories": { "type": "array", "items": { "type": "object" } }
+            }
+          },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "VehicleCategory": {
+        "type": "object",
+        "required": ["id", "code", "name", "pcuFactor", "displayOrder", "description"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string", "enum": ["car", "two_wheeler", "three_wheeler", "bus", "lcv", "truck", "bicycle"] },
+          "name": { "type": "string" },
+          "pcuFactor": { "type": "number" },
+          "displayOrder": { "type": "integer" },
+          "description": { "type": ["string", "null"] }
+        }
+      },
+      "Junction": {
+        "type": "object",
+        "required": ["id", "code", "name", "corridor", "city", "latitude", "longitude", "junctionType", "laneCount", "hourlyCapacityPcu", "isActive"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string" },
+          "name": { "type": "string" },
+          "corridor": { "type": ["string", "null"] },
+          "city": { "type": ["string", "null"] },
+          "latitude": { "type": ["number", "null"] },
+          "longitude": { "type": ["number", "null"] },
+          "junctionType": { "type": ["string", "null"] },
+          "laneCount": { "type": ["integer", "null"] },
+          "hourlyCapacityPcu": { "type": ["integer", "null"] },
+          "isActive": { "type": "boolean" }
+        }
+      },
+      "SimulationScenario": {
+        "type": "object",
+        "required": ["id", "code", "name", "description", "scenarioType", "intervalMinutes", "windowStart", "windowEnd", "parameters", "isDefault", "isActive", "isSimulated"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "scenarioType": { "type": "string" },
+          "intervalMinutes": { "type": "integer" },
+          "windowStart": { "type": "string", "format": "date-time" },
+          "windowEnd": { "type": "string", "format": "date-time" },
+          "parameters": { "type": "object" },
+          "isDefault": { "type": "boolean" },
+          "isActive": { "type": "boolean" },
+          "isSimulated": { "type": "boolean", "const": true }
+        }
+      },
+      "SimulationGenerateRequest": {
+        "type": "object",
+        "required": ["startTimestamp", "intervalCount"],
+        "properties": {
+          "scenarioId": { "type": "string", "format": "uuid" },
+          "scenarioCode": { "type": "string" },
+          "junctionIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "maxItems": 20 },
+          "startTimestamp": { "type": "string", "format": "date-time" },
+          "intervalCount": { "type": "integer", "minimum": 1, "maximum": 96 },
+          "intervalMinutes": { "type": "integer", "enum": [5, 10, 15, 30, 60] }
+        }
+      },
+      "SimulationGenerateResponse": {
+        "type": "object",
+        "required": ["success", "data", "meta"],
+        "properties": {
+          "success": { "type": "boolean", "const": true },
+          "data": { "type": "object" },
+          "meta": { "$ref": "#/components/schemas/SimulationMeta" }
+        }
+      },
+      "ForecastGenerateRequest": {
+        "type": "object",
+        "required": ["startTimestamp", "horizonMinutes"],
+        "properties": {
+          "scenarioId": { "type": "string", "format": "uuid" },
+          "scenarioCode": { "type": "string" },
+          "junctionIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "maxItems": 10 },
+          "startTimestamp": { "type": "string", "format": "date-time" },
+          "horizonMinutes": { "type": "integer", "enum": [15, 30, 60, 120] },
+          "intervalMinutes": { "type": "integer", "const": 15 }
+        }
+      },
+      "AnalyticsEnvelope": {
+        "type": "object",
+        "required": ["success", "data", "meta"],
+        "properties": {
+          "success": { "type": "boolean", "const": true },
+          "data": { "type": "object" },
+          "meta": {
+            "type": "object",
+            "required": ["apiVersion", "isSimulated", "dataSource"],
+            "properties": {
+              "apiVersion": { "type": "string", "const": "v1" },
+              "isSimulated": { "type": "boolean", "const": true },
+              "dataSource": { "type": "string", "const": "simulated" }
+            }
+          }
+        }
+      },
+      "ForecastEnvelope": {
+        "type": "object",
+        "required": ["success", "data", "meta"],
+        "properties": {
+          "success": { "type": "boolean", "const": true },
+          "data": { "type": ["object", "array"] },
+          "meta": {
+            "type": "object",
+            "required": ["apiVersion", "isPredicted", "isSimulatedBasis"],
+            "properties": {
+              "apiVersion": { "type": "string", "const": "v1" },
+              "isPredicted": { "type": "boolean", "const": true },
+              "isSimulatedBasis": { "type": "boolean", "const": true }
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["success", "error", "timestamp"],
+        "properties": {
+          "success": { "type": "boolean", "const": false },
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}
