@@ -1,12 +1,15 @@
+import { checkDatabaseHealth } from '../services/database-health.service.js';
+
 /**
- * Returns backend HTTP availability status for GET /api/v1/health.
- * Note: Phase 4.1 verifies Express backend availability only; database
- * connectivity checks are deferred to Phase 4.2.
+ * Creates health check controller handlers for /api/v1/health endpoints.
  *
  * @param {{ nodeEnv: string }} config
+ * @param {{ supabaseClient?: import('@supabase/supabase-js').SupabaseClient | null }} [dependencies]
  */
-export function createHealthController(config) {
-  return function getHealth(_req, res) {
+export function createHealthController(config, dependencies = {}) {
+  const { supabaseClient = null } = dependencies;
+
+  function getHealth(_req, res) {
     res.status(200).json({
       success: true,
       service: 'trafficpulse-backend',
@@ -15,9 +18,31 @@ export function createHealthController(config) {
       apiVersion: 'v1',
       database: {
         checked: false,
-        note: 'Backend HTTP health check only; Supabase connectivity verification is scheduled for Phase 4.2.',
+        note: 'Backend HTTP health check only; use GET /api/v1/health/database to verify Supabase connectivity.',
       },
       timestamp: new Date().toISOString(),
     });
+  }
+
+  async function getDatabaseHealth(_req, res, next) {
+    try {
+      const database = await checkDatabaseHealth(supabaseClient);
+      res.status(200).json({
+        success: true,
+        service: 'trafficpulse-backend',
+        status: 'ok',
+        environment: config.nodeEnv,
+        apiVersion: 'v1',
+        database,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  return {
+    getHealth,
+    getDatabaseHealth,
   };
 }

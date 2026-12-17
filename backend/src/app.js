@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import { createSupabaseAdminClient } from './config/supabase.js';
 import { createErrorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/not-found.middleware.js';
 import { createHealthRouter } from './routes/health.routes.js';
@@ -8,10 +9,17 @@ import { createHealthRouter } from './routes/health.routes.js';
 /**
  * Builds and configures the Express application instance without binding a port.
  *
- * @param {{ nodeEnv: string, corsOrigins: string[] }} config
+ * @param {{ nodeEnv: string, corsOrigins: string[], supabaseConfigured?: boolean, supabaseUrl?: string | null, supabaseServiceRoleKey?: string | null }} config
+ * @param {{ supabaseClient?: import('@supabase/supabase-js').SupabaseClient | null }} [dependencies]
  */
-export function createApp(config) {
+export function createApp(config, dependencies = {}) {
   const app = express();
+  const supabaseClient =
+    'supabaseClient' in dependencies
+      ? dependencies.supabaseClient
+      : config.supabaseConfigured
+        ? createSupabaseAdminClient(config)
+        : null;
 
   app.disable('x-powered-by');
 
@@ -35,7 +43,7 @@ export function createApp(config) {
     });
   }
 
-  app.use('/api/v1/health', createHealthRouter(config));
+  app.use('/api/v1/health', createHealthRouter(config, { supabaseClient }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ nodeEnv: config.nodeEnv }));

@@ -6,9 +6,9 @@ import { createErrorHandler } from '../src/middleware/error.middleware.js';
 
 let activeServer = null;
 
-async function startTestServer(envOverrides = {}) {
+async function startTestServer(envOverrides = {}, dependencies = {}) {
   const config = loadEnv({ NODE_ENV: 'test', ...envOverrides });
-  const app = createApp(config);
+  const app = createApp(config, dependencies);
 
   await new Promise((resolve) => {
     activeServer = app.listen(0, '127.0.0.1', resolve);
@@ -43,6 +43,95 @@ describe('TrafficPulse backend HTTP endpoints', () => {
     assert.equal(body.apiVersion, 'v1');
     assert.equal(body.database.checked, false);
     assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
+  });
+
+  it('reports 200 connected on GET /api/v1/health/database with injected Supabase client', async () => {
+    const fakeServiceRoleSecret = 'super-secret-service-role-token-should-never-leak';
+    const mockSupabaseClient = {
+      from() {
+        return {
+          select() {
+            return {
+              order: async () => ({
+                data: [
+                  { code: 'car', name: 'Cars', pcu_factor: 1, display_order: 1 },
+                  { code: 'two_wheeler', name: 'Two-wheelers', pcu_factor: 0.5, display_order: 2 },
+                  { code: 'three_wheeler', name: 'Three-wheelers', pcu_factor: 0.8, display_order: 3 },
+                  { code: 'bus', name: 'Buses', pcu_factor: 3, display_order: 4 },
+                  { code: 'lcv', name: 'Light Commercial Vehicles (LCVs)', pcu_factor: 1.5, display_order: 5 },
+                  { code: 'truck', name: 'Trucks', pcu_factor: 3, display_order: 6 },
+                  { code: 'bicycle', name: 'Bicycles', pcu_factor: 0.25, display_order: 7 },
+                ],
+                error: null,
+              }),
+            };
+          },
+        };
+      },
+    };
+
+    const { baseUrl } = await startTestServer(
+      {
+        SUPABASE_URL: 'https://bcvseouobwiuuocqgkng.supabase.co',
+        SUPABASE_SERVICE_ROLE_KEY: fakeServiceRoleSecret,
+      },
+      { supabaseClient: mockSupabaseClient },
+    );
+
+    const response = await fetch(`${baseUrl}/api/v1/health/database`);
+    const rawText = await response.text();
+    const body = JSON.parse(rawText);
+
+    assert.equal(response.status, 200);
+    assert.equal(body.success, true);
+    assert.equal(body.status, 'ok');
+    assert.equal(body.apiVersion, 'v1');
+    assert.equal(body.database.connected, true);
+    assert.equal(body.database.status, 'connected');
+    assert.equal(body.database.verifiedTable, 'vehicle_categories');
+    assert.equal(body.database.vehicleCategoryCount, 7);
+    assert.equal(body.database.expectedCategoriesVerified, true);
+    assert.equal(rawText.includes(fakeServiceRoleSecret), false);
+    assert.equal(rawText.includes('bcvseouobwiuuocqgkng.supabase.co'), false);
+  });
+
+  it('returns 503 safe error on GET /api/v1/health/database when database is not configured', async () => {
+    const { baseUrl } = await startTestServer({}, { supabaseClient: null });
+    const response = await fetch(`${baseUrl}/api/v1/health/database`);
+    const body = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.equal(body.success, false);
+    assert.equal(body.error.code, 'DATABASE_NOT_CONFIGURED');
+    assert.equal(body.error.message, 'Database client is not configured.');
+  });
+
+  it('returns 503 sanitized error on GET /api/v1/health/database when query fails', async () => {
+    const mockSupabaseClient = {
+      from() {
+        return {
+          select() {
+            return {
+              order: async () => ({
+                data: null,
+                error: { message: 'internal connection string postgresql://user:pass@host' },
+              }),
+            };
+          },
+        };
+      },
+    };
+
+    const { baseUrl } = await startTestServer({}, { supabaseClient: mockSupabaseClient });
+    const response = await fetch(`${baseUrl}/api/v1/health/database`);
+    const rawText = await response.text();
+    const body = JSON.parse(rawText);
+
+    assert.equal(response.status, 503);
+    assert.equal(body.success, false);
+    assert.equal(body.error.code, 'DATABASE_UNREACHABLE');
+    assert.equal(body.error.message, 'Database connectivity check failed.');
+    assert.equal(rawText.includes('postgresql://'), false);
   });
 
   it('returns 404 structured JSON for unknown routes', async () => {

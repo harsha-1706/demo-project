@@ -1,10 +1,15 @@
 import { createApp } from './app.js';
 import { loadDotenvFile, loadEnv } from './config/env.js';
+import { createSupabaseAdminClient } from './config/supabase.js';
 
 loadDotenvFile();
 
 const config = loadEnv(process.env, { requireSupabase: false });
-const app = createApp(config);
+const supabaseClient = config.supabaseConfigured
+  ? createSupabaseAdminClient(config)
+  : null;
+
+const app = createApp(config, { supabaseClient });
 
 const server = app.listen(config.port, () => {
   console.info(
@@ -12,7 +17,7 @@ const server = app.listen(config.port, () => {
   );
   if (!config.supabaseConfigured) {
     console.warn(
-      '[trafficpulse-backend] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not fully configured locally (expected before Phase 4.2).',
+      '[trafficpulse-backend] SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not fully configured locally; /api/v1/health/database will report DATABASE_NOT_CONFIGURED.',
     );
   }
 });
