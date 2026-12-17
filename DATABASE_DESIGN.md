@@ -1,8 +1,9 @@
 # TrafficPulse — Database Design Blueprint
 
-> **Phase 1: Database Planning & Design Specification**
-> **Target Database:** Supabase PostgreSQL (accessed via `@supabase/supabase-js` from a Node.js / Express.js REST backend)
-> **Scope Note:** This document is a blueprint only. No SQL migrations, Supabase tables, backend endpoints, or seed datasets are implemented in this phase. All sample values shown here are conceptual and represent simulated demo data.
+> **Phase 1–2: Database Design & PostgreSQL Implementation Specification**
+> **Target Database:** Supabase PostgreSQL 15+ (accessed via `@supabase/supabase-js` from a Node.js / Express.js REST backend)
+> **Implementation Files:** [20261217000100_initial_trafficpulse_schema.sql](supabase/migrations/20261217000100_initial_trafficpulse_schema.sql) and [seed.sql](supabase/seed.sql)
+> **Data Disclaimer:** All sample values shown here are conceptual and represent simulated demo data, never genuine Bengaluru traffic measurements.
 
 ---
 
@@ -194,7 +195,7 @@ While evaluating the initial six proposed entities (`junctions`, `vehicle_catego
   - `chk_observations_provenance`:
     `((is_simulated = true AND data_source = 'simulated' AND scenario_id IS NOT NULL) OR (is_simulated = false AND data_source <> 'simulated' AND scenario_id IS NULL))`
   - `chk_observations_interval_duration`:
-    `interval_end = interval_start + make_interval(mins => interval_minutes)`
+    `EXTRACT(EPOCH FROM (interval_end - interval_start)) = (interval_minutes * 60)` (uses immutable interval subtraction and epoch extraction)
 - **Unique Constraints (Duplicate Prevention):**
   - `uq_observations_natural_key`: `UNIQUE NULLS NOT DISTINCT (junction_id, scenario_id, data_source, interval_start, interval_end)` (PostgreSQL 15+ / Supabase native support; prevents duplicates both when `scenario_id` is set and when `scenario_id IS NULL`).
 - **Indexes:**
@@ -283,7 +284,8 @@ While evaluating the initial six proposed entities (`junctions`, `vehicle_catego
 | `is_simulated_basis` | `BOOLEAN` | `NOT NULL` | `true` | — | Indicates whether forecast was trained/derived from simulated observations |
 
 - **Check Constraints:**
-  - `chk_forecasts_simulated_basis`: `(is_simulated_basis = false AND scenario_id IS NULL) OR (is_simulated_basis = true AND scenario_id IS NOT NULL)` (or allows `scenario_id` nullable if future model blends scenarios — recommended strict link when derived from a specific scenario).
+  - `chk_forecasts_simulated_basis`: `(is_simulated_basis = false AND scenario_id IS NULL) OR (is_simulated_basis = true AND scenario_id IS NOT NULL)`
+  - `chk_forecasts_confidence_bounds`: `confidence_lower IS NULL OR confidence_upper IS NULL OR confidence_upper >= confidence_lower`
 - **Unique Constraints:**
   - `uq_forecasts_target`: `UNIQUE NULLS NOT DISTINCT (junction_id, scenario_id, vehicle_category_id, model_name, model_version, forecast_generated_at, target_interval_start, target_interval_end)` — prevents duplicate forecasts for the exact same run and target bucket.
 - **Indexes:**
@@ -431,7 +433,7 @@ erDiagram
 - **3NF:** Junction geometry/capacity lives only in `junctions`, category PCU weights live only in `vehicle_categories`, and scenario configuration lives only in `simulation_scenarios`.
 - **Intentional Controlled Denormalization:** `total_vehicles`, `total_pcu`, `congestion_index`, and `congestion_level` are stored on `traffic_observations` alongside the detailed rows in `observation_vehicle_counts`.
   - **Justification:** Time-series line charts, peak-hour scans, and multi-junction comparisons read `traffic_observations` directly without scanning 7× more child rows on every request.
-  - **Consistency Guarantee:** During Phase 2 SQL implementation, these summary columns must be computed or validated atomically via PostgreSQL trigger or transactional ingestion function so `traffic_observations.total_vehicles = SUM(observation_vehicle_counts.vehicle_count)` and `traffic_observations.total_pcu = SUM(observation_vehicle_counts.pcu_equivalent)` always hold.
+  - **Consistency Guarantee (MVP Trigger-Free Approach):** To keep the initial PostgreSQL schema simple and free of triggers or complex PL/pgSQL functions, the Express.js backend ingestion/simulation service computes `total_vehicles`, `total_pcu`, `congestion_index`, and `congestion_level` from the category breakdown before/during transactional writes and verifies volume conservation (`SUM(observation_vehicle_counts.vehicle_count) = total_vehicles` and `SUM(turning_movements.vehicle_count) = total_vehicles`). A database trigger or RPC can be added later if multiple external writers are introduced.
 
 ### 6.2 How Duplicate & Inconsistent Records Are Prevented
 
@@ -445,7 +447,7 @@ erDiagram
 
 ## 7. Indexing Strategy
 
-Indexes are designed specifically around dashboard read patterns and Supabase PostgreSQL query performance:
+Indexes are designed specifically around dashboard read patterns and Supabase PostgreSQL query performance (note: `PRIMARY KEY` and `UNIQUE` constraints automatically create supporting B-tree indexes and are not duplicated as separate `CREATE INDEX` statements):
 
 | Table | Index Definition (Conceptual Columns) | Queries Accelerated |
 | --- | --- | --- |
@@ -521,16 +523,28 @@ Every core TrafficPulse use case maps directly onto the schema without expensive
 
 ---
 
-## 11. Assumptions & Unresolved Decisions
+## 11. Implementation Decisions, Security & Remaining Questions
 
-The following design questions should be confirmed before writing Phase 2 SQL migrations:
+### 11.1 MVP Implementation Decisions (Applied in Phase 2 Migration)
 
-1. **Standard Observation Interval Granularity:** This blueprint assumes `15`-minute base intervals (`interval_minutes = 15`), rolled up to hourly/daily views in SQL. Confirm whether `15` minutes or `60` minutes should be the default simulated dataset granularity.
-2. **Exact PCU Factors & Congestion Thresholds:** Exact `pcu_factor` weights per vehicle category (e.g., two-wheeler `0.50` vs `0.25`, three-wheeler `0.80` vs `1.00`) and congestion tier cutoffs (`0.50 / 0.80 / 1.00`) should be agreed upon by backend and future ML contributors before seeding `vehicle_categories`.
-3. **Summary Column Synchronization Mechanism:** Decide whether `traffic_observations.total_vehicles` and `total_pcu` are maintained by a **PostgreSQL trigger** on `observation_vehicle_counts` or by a **PostgreSQL stored procedure / backend transaction** during batch ingestion.
-4. **Turning Movement vs. Vehicle Category Granularity:** This blueprint models turning movements at the junction-interval level (`left`, `right`, `straight` total counts) rather than `7 categories × 3 movements = 21` rows per interval. Confirm that category-level turning breakdowns are not needed in MVP.
-5. **Supabase Row-Level Security (RLS) & Access Model:** Because the Node.js / Express.js backend will query Supabase (using `@supabase/supabase-js`), confirm whether the frontend will strictly call the Express REST API (allowing backend-only service-role access with RLS enabled and locked down for anon users) or read any public views directly.
-6. **Time Zone Display Convention:** Timestamps are stored in UTC (`TIMESTAMPTZ`), with queries grouping hourly/daily trends in `Asia/Kolkata` (`IST`). Confirm whether all demo junctions will remain in `IST` or require a per-junction `timezone` column later.
+1. **Migration & Reference Seed Files:** Initial DDL is implemented in `supabase/migrations/20261217000100_initial_trafficpulse_schema.sql` using built-in `gen_random_uuid()` (no extra UUID extensions required). Static lookup data for the seven canonical vehicle categories is placed in `supabase/seed.sql` using idempotent `ON CONFLICT (code) DO UPDATE` without any simulated traffic observations.
+2. **Observation Interval Granularity:** Default `interval_minutes` is `15` (supporting `5, 10, 15, 30, 60` in `simulation_scenarios` and `1..1440` in `traffic_observations`), with immutable duration validation via `EXTRACT(EPOCH FROM (interval_end - interval_start)) = (interval_minutes * 60)`.
+3. **Summary Column Consistency Without Triggers:** `total_vehicles`, `total_pcu`, `congestion_index`, and `congestion_level` remain on `traffic_observations` for fast dashboard reads and are kept consistent by the backend ingestion layer rather than PostgreSQL triggers.
+4. **PostgreSQL 15+ Null-Safe Uniqueness:** `UNIQUE NULLS NOT DISTINCT` is used on `traffic_observations` and `traffic_forecasts` so nullable `scenario_id` and `vehicle_category_id` values still prevent duplicate rows.
+5. **Turning Movement Granularity:** Modeled at junction-interval level (`left`, `right`, `straight`, 3 rows per observation) for MVP simplicity.
+
+### 11.2 Supabase Security & Row-Level Security (RLS)
+
+- **RLS Enabled Across All 7 Tables:** `junctions`, `vehicle_categories`, `simulation_scenarios`, `traffic_observations`, `observation_vehicle_counts`, `turning_movements`, and `traffic_forecasts` all have `ENABLE ROW LEVEL SECURITY` active.
+- **Backend-Only Access Model:** The Node.js / Express.js backend connects server-side using `SUPABASE_SERVICE_ROLE_KEY` (which bypasses RLS) and exposes controlled REST endpoints. The frontend does **not** connect directly to Supabase for MVP.
+- **No Permissive Public Policies:** No `anon` or `authenticated` read/write policies are defined in the initial migration, resulting in safe default-deny behavior via Supabase PostgREST.
+- **Credential Hygiene:** `SUPABASE_SERVICE_ROLE_KEY` grants unrestricted administrative access that bypasses RLS and must **never** be exposed to frontend bundles, client-side environment variables, or version control.
+
+### 11.3 Remaining Open Questions for Subsequent Phases
+
+1. **Final Congestion Thresholds & PCU Tuning:** Confirm whether the seeded PCU weights (`1.00`, `0.50`, `0.80`, `3.00`, `1.50`, `3.00`, `0.25`) and backend tier cutoffs (`0.50 / 0.80 / 1.00`) require calibration before simulation generation.
+2. **Direct Frontend Read Views (Optional Future Change):** If direct client-side Supabase reads are ever introduced later, add explicit read-only (`SELECT`) RLS policies on non-sensitive tables only—never permissive public write policies.
+3. **Time Zone Bucketing:** Confirm that `Asia/Kolkata` (`IST`) aggregation remains sufficient for all demo junctions without a per-junction `timezone` column.
 
 ---
 
