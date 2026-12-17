@@ -1,0 +1,304 @@
+"use client";
+
+import {
+  AlertTriangle,
+  Award,
+  Car,
+  MapPin,
+  RotateCcw,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { KpiCard } from "@/components/dashboard/KpiCard";
+import { CongestionDistributionCard } from "@/components/junctions/CongestionDistributionCard";
+import { JunctionComparisonChart } from "@/components/junctions/JunctionComparisonChart";
+import { JunctionDetailPanel } from "@/components/junctions/JunctionDetailPanel";
+import { JunctionRankingTable } from "@/components/junctions/JunctionRankingTable";
+import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import { OBSERVATION_WINDOWS } from "@/data/simulated-analytics";
+import { computeJunctionMonitoringView } from "@/lib/analytics-transforms";
+import type {
+  AggregationIntervalMinutes,
+  DashboardAnalyticsDataset,
+  JunctionMonitoringFilterState,
+  ObservationWindowId,
+} from "@/types/traffic";
+
+const DEFAULT_FILTERS: JunctionMonitoringFilterState = {
+  windowId: "full",
+  intervalMinutes: 30,
+  searchQuery: "",
+  congestionFilter: "all",
+  sortBy: "volume",
+  sortOrder: "desc",
+  selectedJunctionId: null,
+};
+
+interface JunctionMonitoringViewProps {
+  dataset: DashboardAnalyticsDataset;
+}
+
+export function JunctionMonitoringView({
+  dataset,
+}: JunctionMonitoringViewProps) {
+  const [filters, setFilters] =
+    useState<JunctionMonitoringFilterState>(DEFAULT_FILTERS);
+
+  const isDefaultFilters =
+    filters.windowId === DEFAULT_FILTERS.windowId &&
+    filters.intervalMinutes === DEFAULT_FILTERS.intervalMinutes &&
+    filters.searchQuery === DEFAULT_FILTERS.searchQuery &&
+    filters.congestionFilter === DEFAULT_FILTERS.congestionFilter &&
+    filters.sortBy === DEFAULT_FILTERS.sortBy &&
+    filters.sortOrder === DEFAULT_FILTERS.sortOrder;
+
+  const view = useMemo(
+    () => computeJunctionMonitoringView(dataset, filters),
+    [dataset, filters]
+  );
+
+  const handleResetFilters = () => setFilters(DEFAULT_FILTERS);
+
+  const handleSelectJunction = (junctionId: string) => {
+    setFilters((prev) => ({ ...prev, selectedJunctionId: junctionId }));
+    const el = document.getElementById("selected-junction-detail");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Row 1 — Observation Period & Granularity Controls */}
+      <section
+        aria-label="Junction monitoring observation filters"
+        className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:max-w-2xl">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="jm-window-select"
+                className="text-xs font-semibold text-[#111827]"
+              >
+                Observation Period
+              </label>
+              <select
+                id="jm-window-select"
+                value={filters.windowId}
+                onChange={(e) =>
+                  setFilters((prev) => ({
+                    ...prev,
+                    windowId: e.target.value as ObservationWindowId,
+                  }))
+                }
+                className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] focus:border-[#FF6B00] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/20"
+              >
+                {OBSERVATION_WINDOWS.map((win) => (
+                  <option key={win.id} value={win.id}>
+                    {win.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span
+                id="jm-interval-label"
+                className="text-xs font-semibold text-[#111827]"
+              >
+                Detail Trend Interval
+              </span>
+              <div
+                role="group"
+                aria-labelledby="jm-interval-label"
+                className="grid h-9 grid-cols-3 rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] p-0.5"
+              >
+                {([15, 30, 60] as AggregationIntervalMinutes[]).map((val) => {
+                  const active = filters.intervalMinutes === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          intervalMinutes: val,
+                        }))
+                      }
+                      className={`rounded-md text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] ${
+                        active
+                          ? "bg-[#171717] text-white shadow-xs"
+                          : "text-[#64748B] hover:text-[#111827]"
+                      }`}
+                    >
+                      {val} min
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isDefaultFilters}
+            onClick={handleResetFilters}
+            className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] ${
+              isDefaultFilters
+                ? "cursor-not-allowed border-[#E5E7EB] bg-[#F8FAFC] text-[#94A3B8]"
+                : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#C2410C] hover:bg-[#FFF0E5] hover:text-[#C2410C]"
+            }`}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Reset Filters</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Row 2 — Junction Monitoring KPI Cards */}
+      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StaggerItem>
+          <KpiCard
+            label="Monitored Junctions"
+            value={String(view.summary.monitoredJunctionsCount)}
+            unit={
+              view.summary.monitoredJunctionsCount === 1
+                ? "junction"
+                : "junctions"
+            }
+            context="Active synthetic intersections matching current filters."
+            badgeText="Demo Scope"
+            tone="neutral"
+            icon={
+              <MapPin className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+            }
+          />
+        </StaggerItem>
+
+        <StaggerItem>
+          <KpiCard
+            label="Total Observed Vehicles"
+            value={view.summary.totalObservedVehicles.toLocaleString("en-US")}
+            unit="vehicles"
+            context={`Aggregate simulated throughput (${view.observationPeriodRangeIst}).`}
+            badgeText="Simulated"
+            tone="brand"
+            icon={<Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />}
+          />
+        </StaggerItem>
+
+        <StaggerItem>
+          <KpiCard
+            label="Highest-Volume Junction"
+            value={
+              view.summary.highestVolumeJunction
+                ? view.summary.highestVolumeJunction.observedVehicles.toLocaleString(
+                    "en-US"
+                  )
+                : "0"
+            }
+            unit="vehicles"
+            context={
+              view.summary.highestVolumeJunction
+                ? `${view.summary.highestVolumeJunction.name} (${view.summary.highestVolumeJunction.code})`
+                : "No junction selected in filtered scope."
+            }
+            badgeText="Peak Volume"
+            tone="brand"
+            icon={
+              <Award className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+            }
+          />
+        </StaggerItem>
+
+        <StaggerItem>
+          <KpiCard
+            label="High-Congestion Junctions"
+            value={String(view.summary.highCongestionJunctionsCount)}
+            unit={
+              view.summary.highCongestionJunctionsCount === 1
+                ? "junction"
+                : "junctions"
+            }
+            context={
+              view.summary.unclassifiedCount > 0
+                ? `${view.summary.unclassifiedCount} unclassified in scope.`
+                : "Classified via illustrative congestion index thresholds."
+            }
+            badgeText="Illustrative"
+            tone="high"
+            icon={
+              <AlertTriangle
+                className="h-4 w-4 text-[#DC2626]"
+                aria-hidden="true"
+              />
+            }
+          />
+        </StaggerItem>
+      </StaggerGroup>
+
+      {/* Row 3 — Comparison Bar Chart & Congestion Distribution */}
+      <section
+        aria-label="Junction comparison and congestion summary"
+        className="grid grid-cols-1 gap-4 xl:grid-cols-12"
+      >
+        <div className="xl:col-span-8">
+          <JunctionComparisonChart
+            rows={view.rows}
+            selectedJunctionId={
+              view.selectedDetail?.junction.junctionId ?? null
+            }
+            observationPeriodLabel={view.observationPeriodRangeIst}
+            onSelectJunction={handleSelectJunction}
+            onResetFilters={handleResetFilters}
+          />
+        </div>
+        <div className="xl:col-span-4">
+          <CongestionDistributionCard
+            items={view.congestionDistribution}
+            totalJunctions={view.summary.monitoredJunctionsCount}
+            observationPeriodLabel={view.observationPeriodRangeIst}
+          />
+        </div>
+      </section>
+
+      {/* Row 4 — Interactive Junction Ranking Table */}
+      <JunctionRankingTable
+        rows={view.rows}
+        selectedJunctionId={view.selectedDetail?.junction.junctionId ?? null}
+        searchQuery={filters.searchQuery}
+        congestionFilter={filters.congestionFilter}
+        sortBy={filters.sortBy}
+        sortOrder={filters.sortOrder}
+        onChangeSearch={(searchQuery) =>
+          setFilters((prev) => ({ ...prev, searchQuery }))
+        }
+        onChangeCongestionFilter={(congestionFilter) =>
+          setFilters((prev) => ({ ...prev, congestionFilter }))
+        }
+        onToggleSort={(column) =>
+          setFilters((prev) => ({
+            ...prev,
+            sortBy: column,
+            sortOrder:
+              prev.sortBy === column && prev.sortOrder === "desc"
+                ? "asc"
+                : "desc",
+          }))
+        }
+        onSelectJunction={handleSelectJunction}
+        onResetFilters={handleResetFilters}
+      />
+
+      {/* Row 5 — Selected Junction Detail Panel */}
+      {view.selectedDetail ? (
+        <JunctionDetailPanel
+          detail={view.selectedDetail}
+          intervalMinutes={filters.intervalMinutes}
+          onResetFilters={handleResetFilters}
+        />
+      ) : null}
+    </div>
+  );
+}
