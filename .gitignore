@@ -55,6 +55,8 @@ tmp/
 temp/
 *.tmp
 *.bak
+supabase/.temp/
+supabase/.branches/
 
 # IDEs & Editors
 .vscode/
