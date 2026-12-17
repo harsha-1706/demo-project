@@ -1,0 +1,593 @@
+{
+  "info": {
+    "_postman_id": "e4c85d72-4a2b-4f88-a7d2-4d8306800001",
+    "name": "TrafficPulse Mobility Demo API",
+    "description": "TrafficPulse Mobility Tech demo REST API collection (Phase 4.7). All traffic observations and forecasts are synthetic demo data inspired by the Bengaluru Mobility Challenge 2024.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Health & Connectivity",
+      "item": [
+        {
+          "name": "GET Backend Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Health payload structure is valid', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.service).to.eql('trafficpulse-backend');",
+                  "  pm.expect(json.apiVersion).to.eql('v1');",
+                  "  pm.expect(Date.parse(json.timestamp)).to.not.be.NaN;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/health"
+          }
+        },
+        {
+          "name": "GET Database Health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Database is connected and 7 categories verified', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.database.connected).to.eql(true);",
+                  "  pm.expect(json.database.vehicleCategoryCount).to.eql(7);",
+                  "  pm.expect(json.database.expectedCategoriesVerified).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/health/database"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Vehicle Categories",
+      "item": [
+        {
+          "name": "GET All Vehicle Categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Returns all 7 seeded categories ordered by displayOrder', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.meta.apiVersion).to.eql('v1');",
+                  "  pm.expect(json.meta.count).to.eql(7);",
+                  "  pm.expect(json.data).to.have.lengthOf(7);",
+                  "  pm.expect(json.data[0]).to.have.keys(['id', 'code', 'name', 'pcuFactor', 'displayOrder', 'description']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/vehicle-categories"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Junction Network",
+      "item": [
+        {
+          "name": "GET Active Junctions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Junctions list matches contract', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta.count).to.eql(json.data.length);",
+                  "  if (json.data.length > 0 && !pm.environment.get('junctionId')) {",
+                  "    pm.environment.set('junctionId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/junctions"
+          }
+        },
+        {
+          "name": "GET Junction By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Single junction payload is valid', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.be.a('string');",
+                  "  pm.expect(json.data.hourlyCapacityPcu).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/junctions/{{junctionId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Simulation",
+      "item": [
+        {
+          "name": "GET Simulation Scenarios",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Scenarios include simulated provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.meta.isSimulated).to.eql(true);",
+                  "  if (json.data.length > 0 && !pm.environment.get('scenarioId')) {",
+                  "    pm.environment.set('scenarioId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/simulation/scenarios"
+          }
+        },
+        {
+          "name": "POST Generate Simulated Observations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Returns 201 Created or 409 Conflict if window already exists', function () {",
+                  "  pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test('Generated observations include simulated provenance', function () {",
+                  "    pm.expect(json.data.isSimulated).to.eql(true);",
+                  "    pm.expect(json.data.dataSource).to.eql('simulated');",
+                  "  });",
+                  "} else {",
+                  "  pm.test('Duplicate window returns structured error', function () {",
+                  "    pm.expect(json.success).to.eql(false);",
+                  "    pm.expect(json.error.code).to.eql('DUPLICATE_RECORD');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTimestamp\": \"{{startTimestamp}}\",\n  \"intervalCount\": 4\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/simulation/generate"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Traffic Analytics",
+      "item": [
+        {
+          "name": "GET Analytics Overview",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Overview includes totals and simulated provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.totalJunctions).to.be.a('number');",
+                  "  pm.expect(json.data.totalVehicles).to.be.a('number');",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "  pm.expect(json.data.dataSource).to.eql('simulated');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/overview?start={{startTimestamp}}&end={{endTimestamp}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "overview"],
+              "query": [
+                { "key": "start", "value": "{{startTimestamp}}" },
+                { "key": "end", "value": "{{endTimestamp}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Junction Analytics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Junction analytics includes turning movements and provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.turningMovementDistribution).to.be.an('object');",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/junctions/{{junctionId}}"
+          }
+        },
+        {
+          "name": "GET Traffic Trends",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Trends return valid buckets and provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.buckets).to.be.an('array');",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "  if (json.data.buckets.length > 0) {",
+                  "    pm.expect(Date.parse(json.data.buckets[0].bucketStart)).to.not.be.NaN;",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytics/traffic-trends?start={{startTimestamp}}&end={{endTimestamp}}&intervalMinutes=60",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytics", "traffic-trends"],
+              "query": [
+                { "key": "start", "value": "{{startTimestamp}}" },
+                { "key": "end", "value": "{{endTimestamp}}" },
+                { "key": "intervalMinutes", "value": "60" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET Vehicle Distribution",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Vehicle distribution returns 7 categories', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.categories).to.have.lengthOf(7);",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/vehicle-distribution"
+          }
+        },
+        {
+          "name": "GET Congestion Summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Congestion summary includes level distribution', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.summary.levelDistribution).to.have.keys(['low', 'moderate', 'high', 'severe']);",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/congestion"
+          }
+        },
+        {
+          "name": "GET Turning Movements",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Turning movements include left, right, straight', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.totals).to.include.keys(['totalMovements', 'left', 'right', 'straight']);",
+                  "  pm.expect(json.data.isSimulated).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/analytics/turning-movements"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Forecast Generation",
+      "item": [
+        {
+          "name": "POST Generate Short-Term Forecasts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 or 409 if duplicate window', function () {",
+                  "  pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "if (pm.response.code === 201) {",
+                  "  pm.test('Forecast generation includes prediction provenance', function () {",
+                  "    pm.expect(json.data.isPredicted).to.eql(true);",
+                  "    pm.expect(json.data.isSimulatedBasis).to.eql(true);",
+                  "    pm.expect([15, 30, 60, 120]).to.include(json.data.horizonMinutes);",
+                  "  });",
+                  "} else {",
+                  "  pm.test('Duplicate forecast returns 409 DUPLICATE_RECORD', function () {",
+                  "    pm.expect(json.error.code).to.eql('DUPLICATE_RECORD');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTimestamp\": \"{{forecastStartTimestamp}}\",\n  \"horizonMinutes\": {{horizonMinutes}}\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/forecasts/generate"
+          }
+        },
+        {
+          "name": "POST Generate Duplicate Forecast Check (Expect 409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Duplicate window is rejected with 409', function () { pm.response.to.have.status(409); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Error structure matches contract', function () {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.error.code).to.eql('DUPLICATE_RECORD');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTimestamp\": \"2026-12-17T12:00:00.000Z\",\n  \"horizonMinutes\": 60\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/forecasts/generate"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Forecast Queries",
+      "item": [
+        {
+          "name": "GET Stored Forecasts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Forecast list includes predicted provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.meta.isPredicted).to.eql(true);",
+                  "  pm.expect(json.meta.isSimulatedBasis).to.eql(true);",
+                  "  if (json.data.length > 0 && !pm.environment.get('forecastId')) {",
+                  "    pm.environment.set('forecastId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/forecasts?limit=50"
+          }
+        },
+        {
+          "name": "GET Forecasts For Junction",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Junction forecasts payload is valid', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.forecasts).to.be.an('array');",
+                  "  pm.expect(json.meta.isPredicted).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/forecasts/junctions/{{junctionId}}"
+          }
+        },
+        {
+          "name": "GET Forecast By ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Single forecast includes horizon and timestamp', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.isPredicted).to.eql(true);",
+                  "  pm.expect(Date.parse(json.data.targetIntervalStart)).to.not.be.NaN;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/forecasts/{{forecastId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Forecast Comparison",
+      "item": [
+        {
+          "name": "GET Forecast vs Observation Comparison",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+                  "const json = pm.response.json();",
+                  "pm.test('Comparison includes evaluation status and provenance', function () {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(['evaluated', 'insufficient_data']).to.include(json.data.evaluation.status);",
+                  "  pm.expect(json.data.isPredicted).to.eql(true);",
+                  "  pm.expect(json.data.isSimulatedBasis).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/forecasts/compare?horizonMinutes=60"
+          }
+        }
+      ]
+    }
+  ]
+}
