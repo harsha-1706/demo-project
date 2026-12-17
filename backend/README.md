@@ -2,8 +2,8 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.4 — Traffic Network Setup & Simulation Data Engine):**
-> Adds a 10-junction synthetic demo network, a default weekday simulation scenario (`tp-sim-weekday-typical-v1`), a deterministic diurnal traffic simulation engine, atomic PostgreSQL batch persistence via RPC (`insert_simulated_observations_batch`), and controlled simulation API endpoints. **Forecasting, analytics dashboards, and AI/ML are deferred to subsequent phases.**
+> **Current Phase (4.5 — Traffic Analytics & Historical Aggregation API):**
+> Adds read-only analytics and historical aggregation endpoints (`/api/v1/analytics/*`) backed by PostgreSQL aggregation RPCs (`supabase/migrations/20261217000300_analytics_aggregation_rpcs.sql`). **Forecasting, ML models, and frontend UI integration are deferred to subsequent phases.**
 
 ---
 
@@ -21,11 +21,25 @@ backend/
     config/
       env.js
       supabase.js
+    controllers/
+      analytics.controller.js
+      health.controller.js
+      junction.controller.js
+      simulation.controller.js
+      vehicle-category.controller.js
     repositories/
+      analytics.repository.js
       junction.repository.js
       simulation.repository.js
       vehicle-category.repository.js
+    routes/
+      analytics.routes.js
+      health.routes.js
+      junction.routes.js
+      simulation.routes.js
+      vehicle-category.routes.js
     services/
+      analytics.service.js
       database-health.service.js
       junction.service.js
       simulation.service.js
@@ -35,22 +49,13 @@ backend/
       init-demo-network.js
       traffic-generator.js
       traffic-patterns.js
-    controllers/
-      health.controller.js
-      junction.controller.js
-      simulation.controller.js
-      vehicle-category.controller.js
-    routes/
-      health.routes.js
-      junction.routes.js
-      simulation.routes.js
-      vehicle-category.routes.js
     middleware/
       error.middleware.js
       not-found.middleware.js
     utils/
       errors.js
   tests/
+    analytics.test.js
     env.test.js
     health.test.js
     junctions.test.js
@@ -146,6 +151,65 @@ Sample response (`201 Created`):
     "isSimulated": true,
     "note": "Generated traffic records are synthetic demo observations and not real Bengaluru traffic measurements."
   }
+}
+```
+
+---
+
+## Analytics & Historical Aggregation Endpoints (`/api/v1/analytics`)
+
+All analytics endpoints compute aggregations directly in PostgreSQL (`20261217000300_analytics_aggregation_rpcs.sql`), enforce UTC ISO-8601 timestamps (`[start, end)` half-open bounds, max `31`-day span), and tag every response with `isSimulated: true` and `dataSource: "simulated"`.
+
+| Endpoint | Query / Path Parameters | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/analytics/overview` | `start`, `end`, `scenarioId` | Dataset totals, peak interval, most congested junction, category shares |
+| `GET /api/v1/analytics/junctions/:id` | `:id` (UUID), `start`, `end`, `scenarioId` | Single-junction totals, speed, high/low intervals, categories, turning split |
+| `GET /api/v1/analytics/traffic-trends` | `start`, `end`, `junctionId`, `scenarioId`, `intervalMinutes` (`15\|30\|60\|1440`), `limit` (`1..1000`) | UTC time-bucketed trends with category totals; excludes incomplete partial buckets |
+| `GET /api/v1/analytics/vehicle-distribution` | `start`, `end`, `junctionId`, `scenarioId` | Volume, percentage shares, and PCU contribution across all 7 categories |
+| `GET /api/v1/analytics/congestion` | `start`, `end`, `junctionId`, `scenarioId`, `intervalMinutes` | Overall, per-junction, and time-series congestion using stored `congestion_index` & levels |
+| `GET /api/v1/analytics/turning-movements` | `start`, `end`, `junctionId`, `scenarioId` | Left/right/straight movement totals, shares, and per-junction breakdown |
+
+### Aggregation Methodology & Partial-Bucket Guard
+- Time-series bucketing uses PostgreSQL `date_bin` anchored at Unix epoch in UTC (`TIMESTAMPTZ`).
+- Only `(bucket_start, junction_id)` groups whose covered `SUM(interval_minutes)` equals `intervalMinutes` are included, preventing misleading partial edge buckets (`partialBucketsExcluded` is reported in `meta`).
+- Requesting `intervalMinutes` finer than stored observations returns `400 UNSUPPORTED_AGGREGATION_INTERVAL`.
+
+Example request & response (`GET /api/v1/analytics/traffic-trends?intervalMinutes=60`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "buckets": [
+      {
+        "bucketStart": "2026-12-17T00:00:00+00:00",
+        "bucketEnd": "2026-12-17T01:00:00+00:00",
+        "intervalMinutes": 60,
+        "observationCount": 40,
+        "junctionCount": 10,
+        "totalVehicles": 5640,
+        "totalPcu": 5402.5,
+        "averageCongestionIndex": 0.175,
+        "averageSpeedKmh": 39.2,
+        "vehicleCategoryTotals": { "car": 1700, "two_wheeler": 2100, "three_wheeler": 800, "bus": 340, "lcv": 350, "truck": 230, "bicycle": 120 }
+      }
+    ],
+    "partialBucketsExcluded": 0,
+    "intervalMinutes": 60,
+    "isSimulated": true,
+    "dataSource": "simulated"
+  },
+  "meta": { "apiVersion": "v1", "isSimulated": true, "dataSource": "simulated", "count": 24, "intervalMinutes": 60, "partialBucketsExcluded": 0 }
+}
+```
+
+Example error (`400 Bad Request` / `404 Not Found` / `503 Service Unavailable`):
+
+```json
+{
+  "success": false,
+  "error": { "code": "INVALID_DATE_RANGE", "message": "end must be strictly after start." },
+  "timestamp": "2026-12-17T17:45:00.000Z"
 }
 ```
 

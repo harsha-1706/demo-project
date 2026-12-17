@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { createSupabaseAdminClient } from './config/supabase.js';
 import { createErrorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/not-found.middleware.js';
+import { createAnalyticsRouter } from './routes/analytics.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createJunctionRouter } from './routes/junction.routes.js';
 import { createSimulationRouter } from './routes/simulation.routes.js';
@@ -50,6 +51,7 @@ export function createApp(config, dependencies = {}) {
   app.use('/api/v1/vehicle-categories', createVehicleCategoryRouter({ supabaseClient }));
   app.use('/api/v1/junctions', createJunctionRouter({ supabaseClient }));
   app.use('/api/v1/simulation', createSimulationRouter({ supabaseClient }));
+  app.use('/api/v1/analytics', createAnalyticsRouter({ supabaseClient }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ nodeEnv: config.nodeEnv }));
