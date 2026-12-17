@@ -2,8 +2,8 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.5 — Traffic Analytics & Historical Aggregation API):**
-> Adds read-only analytics and historical aggregation endpoints (`/api/v1/analytics/*`) backed by PostgreSQL aggregation RPCs (`supabase/migrations/20261217000300_analytics_aggregation_rpcs.sql`). **Forecasting, ML models, and frontend UI integration are deferred to subsequent phases.**
+> **Current Phase (4.6 — Short-Term Traffic Forecasting Engine & Forecast API):**
+> Adds an interpretable statistical baseline forecasting engine (`weighted_diurnal_trend_v1`), atomic PostgreSQL forecast persistence (`supabase/migrations/20261217000400_forecast_atomic_rpc.sql`), and forecast generation, query, and evaluation APIs (`/api/v1/forecasts/*`). **Advanced ML models and frontend UI integration are deferred to subsequent phases.**
 
 ---
 
@@ -23,17 +23,20 @@ backend/
       supabase.js
     controllers/
       analytics.controller.js
+      forecast.controller.js
       health.controller.js
       junction.controller.js
       simulation.controller.js
       vehicle-category.controller.js
     repositories/
       analytics.repository.js
+      forecast.repository.js
       junction.repository.js
       simulation.repository.js
       vehicle-category.repository.js
     routes/
       analytics.routes.js
+      forecast.routes.js
       health.routes.js
       junction.routes.js
       simulation.routes.js
@@ -41,9 +44,13 @@ backend/
     services/
       analytics.service.js
       database-health.service.js
+      forecast.service.js
       junction.service.js
       simulation.service.js
       vehicle-category.service.js
+    forecasting/
+      forecast-engine.js
+      forecast-patterns.js
     simulation/
       demo-network.js
       init-demo-network.js
@@ -57,6 +64,7 @@ backend/
   tests/
     analytics.test.js
     env.test.js
+    forecasts.test.js
     health.test.js
     junctions.test.js
     simulation.test.js
@@ -210,6 +218,38 @@ Example error (`400 Bad Request` / `404 Not Found` / `503 Service Unavailable`):
   "success": false,
   "error": { "code": "INVALID_DATE_RANGE", "message": "end must be strictly after start." },
   "timestamp": "2026-12-17T17:45:00.000Z"
+}
+```
+
+---
+
+## Short-Term Forecasting Endpoints (`/api/v1/forecasts`)
+
+### Forecasting Methodology & Limitations
+- **Method (`weighted_diurnal_trend_v1`):** Combines an exponentially decayed weighted average of up to 8 recent 15-minute observations prior to `startTimestamp`, a damped short-term linear slope (`0.45` damping, clamped to `±20%`), and matching IST (`Asia/Kolkata`) time-of-day observations when available (falling back to relative diurnal slope when single-day history lacks a prior matching bucket).
+- **PCU & Congestion:** Category forecasts sum strictly to the total predicted vehicles, multiply by database `vehicle_categories.pcu_factor` values for `predicted_pcu`, and classify congestion using the documented `<0.50 / 0.80 / 1.00` volume-to-capacity thresholds.
+- **Provenance & Separation:** All forecast records are stored in `public.traffic_forecasts` (never `traffic_observations`) with `is_predicted: true` and `is_simulated_basis: true`.
+- **Limitations:** This is an interpretable statistical baseline evaluated against synthetic demo traffic—not an ML model or validated real-world Bengaluru prediction system.
+
+### Supported Horizons & Intervals
+- **Supported `horizonMinutes`:** `15`, `30`, `60`, `120`
+- **Interval Granularity:** `15` minutes (aligned to UTC `TIMESTAMPTZ` buckets; `target_interval_start >= forecast_generated_at`)
+- **Evaluation Metrics:** `GET /api/v1/forecasts/compare` computes `MAE`, `RMSE`, and zero-safe `MAPE` (excluding `actualVehicles = 0`), or returns `status: "insufficient_data"` when no matching observations exist.
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/v1/forecasts/generate` | `POST` | Generates & atomically stores aggregate + 7 category forecasts (`201 Created`, `409` on duplicate) |
+| `/api/v1/forecasts` | `GET` | Queries stored aggregate forecasts with nested category breakdowns (`junctionId`, `scenarioId`, `start`, `end`, `horizonMinutes`) |
+| `/api/v1/forecasts/compare` | `GET` | Compares stored forecasts with matching actual observations and computes MAE, RMSE, MAPE |
+| `/api/v1/forecasts/junctions/:id` | `GET` | Returns forecast records for a single active junction (`400`/`404` on bad/missing UUID) |
+| `/api/v1/forecasts/:id` | `GET` | Retrieves a single forecast record by UUID |
+
+Sample `POST /api/v1/forecasts/generate` request:
+
+```json
+{
+  "startTimestamp": "2026-12-17T12:00:00.000Z",
+  "horizonMinutes": 60
 }
 ```
 
