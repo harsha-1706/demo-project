@@ -2,12 +2,12 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.2 — Secure Supabase Connection & Live Database Verification):**
-> Establishes the server-side Supabase JavaScript Client (`@supabase/supabase-js`) and live read-only database connectivity verification (`GET /api/v1/health/database`) against `public.vehicle_categories`. **Traffic analytics, simulation, forecasting, and full CRUD REST endpoints are deferred to Phase 4.3 and subsequent phases.**
+> **Current Phase (4.3 — Database Access Layer & Initial Read-Only REST APIs):**
+> Establishes the repository/service/controller layering (`routes -> controllers -> services -> repositories -> Supabase client`) and exposes read-only endpoints for `vehicle_categories` and `junctions`. **Traffic simulation, historical analytics, and forecasting endpoints are deferred to Phase 4.4 and subsequent phases.**
 
 ---
 
-## Directory Structure
+## Architecture & Directory Structure
 
 ```text
 backend/
@@ -21,20 +21,40 @@ backend/
     config/
       env.js
       supabase.js
-    controllers/
-      health.controller.js
-    routes/
-      health.routes.js
+    repositories/
+      junction.repository.js
+      vehicle-category.repository.js
     services/
       database-health.service.js
+      junction.service.js
+      vehicle-category.service.js
+    controllers/
+      health.controller.js
+      junction.controller.js
+      vehicle-category.controller.js
+    routes/
+      health.routes.js
+      junction.routes.js
+      vehicle-category.routes.js
     middleware/
       error.middleware.js
       not-found.middleware.js
+    utils/
+      errors.js
   tests/
     env.test.js
     health.test.js
+    junctions.test.js
     supabase.test.js
+    vehicle-categories.test.js
 ```
+
+### Layering Responsibilities
+- **Routes (`src/routes/`):** Map HTTP paths and verbs to controller handlers.
+- **Controllers (`src/controllers/`):** Parse request parameters, invoke services, and format standardized JSON envelopes (`{ success, data, meta }`).
+- **Services (`src/services/`):** Validate input (e.g., UUID format), map database records to clean public API objects, and enforce business/domain rules.
+- **Repositories (`src/repositories/`):** Execute explicit-column Supabase queries (`select(...)`, never `select('*')`) through `executeSupabaseRead` with zero HTTP coupling.
+- **Config & Middleware (`src/config/`, `src/middleware/`, `src/utils/`):** Environment validation, server-side Supabase client initialization, security middleware (`helmet`, `cors`), centralized error handling, and sanitized error helpers.
 
 ---
 
@@ -46,50 +66,19 @@ backend/
 
 ---
 
-## Installation
-
-From the `backend/` directory:
-
-```bash
-npm install
-```
-
-Or from the repository root:
+## Installation & Local Startup
 
 ```bash
 npm --prefix backend install
 ```
 
----
-
-## Environment Configuration & Security
-
-Copy `backend/.env.example` to `backend/.env` locally (never commit `.env` or share secrets):
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `NODE_ENV` | No | `development` | One of `development`, `test`, `production` |
-| `PORT` | No | `5000` | HTTP port (`1`–`65535`) |
-| `CORS_ORIGIN` | No | `http://localhost:5173` | Comma-separated allowed CORS origins |
-| `SUPABASE_URL` | Yes (Phase 4.2+) | `https://bcvseouobwiuuocqgkng.supabase.co` | TrafficPulse Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes (Phase 4.2+) | *(empty)* | Server-side Supabase service-role key (**never expose to frontend or commit**) |
-
-### Security Notes
-- `SUPABASE_SERVICE_ROLE_KEY` bypasses Supabase Row Level Security (RLS) and is configured in `backend/src/config/supabase.js` with `autoRefreshToken: false`, `persistSession: false`, and `detectSessionInUrl: false` for server-only usage.
-- Never place `SUPABASE_SERVICE_ROLE_KEY` in `.env.example`, frontend code, logs, or API error payloads.
-- `GET /api/v1/health/database` catches internal database/network exceptions and returns sanitized `503` responses (`DATABASE_NOT_CONFIGURED` or `DATABASE_UNREACHABLE`) without leaking credentials or connection strings.
-
----
-
-## Running the Backend Locally
-
-Start the server:
+Copy `backend/.env.example` to `backend/.env` locally (never commit `.env` or share secrets), set `SUPABASE_SERVICE_ROLE_KEY`, and run:
 
 ```bash
 npm --prefix backend start
 ```
 
-Start with automatic file-watch reload during development:
+Or with file-watch reload in development:
 
 ```bash
 npm --prefix backend run dev
@@ -97,35 +86,74 @@ npm --prefix backend run dev
 
 ---
 
-## Health Endpoints
+## Implemented Endpoints
 
 ### 1. `GET /api/v1/health`
-Lightweight Express HTTP availability check (`200 OK`, `database.checked: false`). Does not open a database connection.
+Lightweight Express HTTP availability check (`200 OK`, `database.checked: false`).
 
 ### 2. `GET /api/v1/health/database`
-Executes a live, read-only query against `public.vehicle_categories` (`code, name, pcu_factor, display_order` ordered by `display_order`) via `@supabase/supabase-js`:
-- Returns `200 OK` with `database.connected: true`, `verifiedTable: "vehicle_categories"`, `vehicleCategoryCount: 7`, `expectedCategoriesVerified: true`, and the 7 seeded category records.
-- Returns `503 Service Unavailable` with sanitized error JSON if Supabase credentials are unconfigured or the database is unreachable.
+Executes a live, read-only query against `public.vehicle_categories` via `@supabase/supabase-js` and reports connection status (`200 OK` when connected, `503` when unconfigured or unreachable).
+
+### 3. `GET /api/v1/vehicle-categories`
+Returns all vehicle categories from `public.vehicle_categories` ordered by `display_order` ascending.
+
+Sample response (`200 OK`):
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "uuid",
+      "code": "car",
+      "name": "Cars",
+      "pcuFactor": 1,
+      "displayOrder": 1,
+      "description": "Passenger cars, hatchbacks, sedans, and SUVs"
+    }
+  ],
+  "meta": {
+    "count": 7,
+    "apiVersion": "v1"
+  }
+}
+```
+
+### 4. `GET /api/v1/junctions`
+Returns active junctions (`is_active = true`) from `public.junctions` ordered by `name` ascending. Returns `200 OK` with `data: []` and `meta.count: 0` when no active junctions exist yet.
+
+Sample response when empty (`200 OK`):
+
+```json
+{
+  "success": true,
+  "data": [],
+  "meta": {
+    "count": 0,
+    "apiVersion": "v1"
+  }
+}
+```
+
+### 5. `GET /api/v1/junctions/:id`
+Looks up a single active junction by UUID:
+- `200 OK` with `{ success: true, data: { ... }, meta: { apiVersion: "v1" } }` if found.
+- `400 Bad Request` (`INVALID_ID`) if `:id` is not a valid UUID.
+- `404 Not Found` (`JUNCTION_NOT_FOUND`) if no active junction matches `:id`.
 
 ---
 
-## Automated Tests vs. Live Integration Verification
+## Automated Tests
 
-Run the automated unit and HTTP test suite (independent of network/live credentials using an injected mock Supabase client):
+Run the offline automated test suite (uses injected mock Supabase clients; no network or live credentials required):
 
 ```bash
 npm --prefix backend test
 ```
 
-Tests cover:
-- Environment validation and missing Supabase configuration checks (`tests/env.test.js`)
-- Supabase client initialization guards, read-only query contract, and error sanitization (`tests/supabase.test.js`)
-- `GET /api/v1/health`, `GET /api/v1/health/database` (`200` and `503` paths), secret non-leakage, `404`, `400`, and `500` error handling (`tests/health.test.js`)
-
-### Live Integration Verification
-With valid `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` stored locally in `backend/.env` (gitignored), live integration was verified by starting the Express server and calling `GET /api/v1/health` and `GET /api/v1/health/database`, confirming a live `200 OK` response from `https://bcvseouobwiuuocqgkng.supabase.co` returning all seven seeded `vehicle_categories` records (`car`, `two_wheeler`, `three_wheeler`, `bus`, `lcv`, `truck`, `bicycle`).
-
 ---
 
-## Known Limitations (Phase 4.2)
-- Only health/connectivity endpoints are implemented; junction, observation, turning-movement, simulation, and forecast REST endpoints are deferred to Phase 4.3+.
+## Live Database Verification & Current Data Limitations
+
+- **Live Supabase Verification:** Verified against `https://bcvseouobwiuuocqgkng.supabase.co` with `GET /api/v1/health` (`200`), `GET /api/v1/health/database` (`200`, `7` categories), `GET /api/v1/vehicle-categories` (`200`, returning all `7` seeded vehicle categories), `GET /api/v1/junctions` (`200`, empty array `[]`), and `GET /api/v1/junctions/:id` (`400` on invalid UUID, `404` on unknown UUID).
+- **Current Data Limitations:** `public.junctions`, `simulation_scenarios`, `traffic_observations`, `observation_vehicle_counts`, `turning_movements`, and `traffic_forecasts` currently contain `0` rows. Simulated junctions and traffic observations will be introduced in Phase 4.4 with explicit simulated-data provenance.

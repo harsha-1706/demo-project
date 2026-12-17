@@ -5,6 +5,8 @@ import { createSupabaseAdminClient } from './config/supabase.js';
 import { createErrorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/not-found.middleware.js';
 import { createHealthRouter } from './routes/health.routes.js';
+import { createJunctionRouter } from './routes/junction.routes.js';
+import { createVehicleCategoryRouter } from './routes/vehicle-category.routes.js';
 
 /**
  * Builds and configures the Express application instance without binding a port.
@@ -44,6 +46,8 @@ export function createApp(config, dependencies = {}) {
   }
 
   app.use('/api/v1/health', createHealthRouter(config, { supabaseClient }));
+  app.use('/api/v1/vehicle-categories', createVehicleCategoryRouter({ supabaseClient }));
+  app.use('/api/v1/junctions', createJunctionRouter({ supabaseClient }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ nodeEnv: config.nodeEnv }));
