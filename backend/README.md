@@ -2,8 +2,8 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.3 — Database Access Layer & Initial Read-Only REST APIs):**
-> Establishes the repository/service/controller layering (`routes -> controllers -> services -> repositories -> Supabase client`) and exposes read-only endpoints for `vehicle_categories` and `junctions`. **Traffic simulation, historical analytics, and forecasting endpoints are deferred to Phase 4.4 and subsequent phases.**
+> **Current Phase (4.4 — Traffic Network Setup & Simulation Data Engine):**
+> Adds a 10-junction synthetic demo network, a default weekday simulation scenario (`tp-sim-weekday-typical-v1`), a deterministic diurnal traffic simulation engine, atomic PostgreSQL batch persistence via RPC (`insert_simulated_observations_batch`), and controlled simulation API endpoints. **Forecasting, analytics dashboards, and AI/ML are deferred to subsequent phases.**
 
 ---
 
@@ -23,18 +23,27 @@ backend/
       supabase.js
     repositories/
       junction.repository.js
+      simulation.repository.js
       vehicle-category.repository.js
     services/
       database-health.service.js
       junction.service.js
+      simulation.service.js
       vehicle-category.service.js
+    simulation/
+      demo-network.js
+      init-demo-network.js
+      traffic-generator.js
+      traffic-patterns.js
     controllers/
       health.controller.js
       junction.controller.js
+      simulation.controller.js
       vehicle-category.controller.js
     routes/
       health.routes.js
       junction.routes.js
+      simulation.routes.js
       vehicle-category.routes.js
     middleware/
       error.middleware.js
@@ -45,115 +54,109 @@ backend/
     env.test.js
     health.test.js
     junctions.test.js
+    simulation.test.js
     supabase.test.js
     vehicle-categories.test.js
 ```
 
-### Layering Responsibilities
-- **Routes (`src/routes/`):** Map HTTP paths and verbs to controller handlers.
-- **Controllers (`src/controllers/`):** Parse request parameters, invoke services, and format standardized JSON envelopes (`{ success, data, meta }`).
-- **Services (`src/services/`):** Validate input (e.g., UUID format), map database records to clean public API objects, and enforce business/domain rules.
-- **Repositories (`src/repositories/`):** Execute explicit-column Supabase queries (`select(...)`, never `select('*')`) through `executeSupabaseRead` with zero HTTP coupling.
-- **Config & Middleware (`src/config/`, `src/middleware/`, `src/utils/`):** Environment validation, server-side Supabase client initialization, security middleware (`helmet`, `cors`), centralized error handling, and sanitized error helpers.
-
 ---
 
-## Prerequisites
+## Prerequisites & Startup
 
 - **Node.js:** v20+ recommended (verified with Node.js `v24.21.0`)
-- **npm:** v10+
 - **Supabase Project:** TrafficPulse `demo-project` (`https://bcvseouobwiuuocqgkng.supabase.co`)
 
----
-
-## Installation & Local Startup
+Install dependencies and configure local `backend/.env` (never commit `.env` or share secrets):
 
 ```bash
 npm --prefix backend install
-```
-
-Copy `backend/.env.example` to `backend/.env` locally (never commit `.env` or share secrets), set `SUPABASE_SERVICE_ROLE_KEY`, and run:
-
-```bash
 npm --prefix backend start
 ```
 
-Or with file-watch reload in development:
+---
+
+## Safe Demo Network & Scenario Initialization
+
+To idempotently populate the **10 demo junctions** and **1 default simulation scenario** without touching existing observations or truncating tables:
 
 ```bash
-npm --prefix backend run dev
+npm --prefix backend run init:demo
 ```
+
+- Upserts junctions on unique `code` (`TP-ORR-01` .. `TP-WST-01`) across 5 synthetic corridors (`flyover_interchange`, `signalized_4way`, `signalized_3way`, `roundabout`, 4–8 lanes, `2000–4500` PCU/hr capacity).
+- Ensures default scenario `tp-sim-weekday-typical-v1` exists without violating `uq_simulation_scenarios_single_default`.
+- **Disclaimer:** All junctions, coordinates, capacities, and generated counts are synthetic demo fixtures for testing and visualization only—never official Bengaluru traffic measurements.
+
+---
+
+## Simulation Model & Data Integrity
+
+- **Deterministic Reproducibility:** Seeded FNV-1a + Mulberry32 PRNG keyed by `(seed, scenarioCode, junctionCode, intervalStart)` generates consistent, realistic volumes.
+- **IST Diurnal Curve & UTC Storage:** Evaluates morning peak (`08:00–10:45 IST`), midday off-peak (`11:00–16:15 IST`), evening peak (`17:30–20:45 IST`), and night off-peak (`22:00–05:45 IST`), storing half-open `[interval_start, interval_end)` intervals in UTC `TIMESTAMPTZ` aligned to `interval_minutes = 15`.
+- **Seven Vehicle Categories & DB PCU Weights:** Reads actual `pcu_factor` values from `public.vehicle_categories` and allocates exact integer counts summing to `total_vehicles`.
+- **Congestion Calculation:** Uses `intervalCapacityPcu = hourly_capacity_pcu * (interval_minutes / 60)`, `congestion_index = total_pcu / intervalCapacityPcu`, and tiers (`<0.50` `low`, `<0.80` `moderate`, `<1.00` `high`, `>=1.00` `severe`).
+- **Turning Movements:** Allocates `left`, `right`, and `straight` integer counts per junction geometry summing strictly to `total_vehicles`.
+- **Atomic Persistence & Provenance:** Calls `public.insert_simulated_observations_batch` (`supabase/migrations/20261217000200_simulation_atomic_rpc.sql`, `SECURITY INVOKER`, `service_role`-only) inside a single PostgreSQL transaction, enforcing `is_simulated = true`, `data_source = 'simulated'`, and non-null `scenario_id`. Duplicate intervals fail cleanly with `409 Conflict` (`DUPLICATE_RECORD`).
 
 ---
 
 ## Implemented Endpoints
 
-### 1. `GET /api/v1/health`
-Lightweight Express HTTP availability check (`200 OK`, `database.checked: false`).
+- `GET /api/v1/health` — Express HTTP availability check (`database.checked: false`)
+- `GET /api/v1/health/database` — Live read-only check against `public.vehicle_categories`
+- `GET /api/v1/vehicle-categories` — Lists all 7 vehicle categories ordered by `display_order`
+- `GET /api/v1/junctions` — Lists active junctions (`is_active = true`) ordered by `name`
+- `GET /api/v1/junctions/:id` — Single active junction lookup (`400` invalid UUID, `404` missing)
+- `GET /api/v1/simulation/scenarios` — Lists active simulation scenarios (`isSimulated: true`)
+- `POST /api/v1/simulation/generate` — Generates and atomically persists simulated traffic observations
 
-### 2. `GET /api/v1/health/database`
-Executes a live, read-only query against `public.vehicle_categories` via `@supabase/supabase-js` and reports connection status (`200 OK` when connected, `503` when unconfigured or unreachable).
+Sample `POST /api/v1/simulation/generate` request:
 
-### 3. `GET /api/v1/vehicle-categories`
-Returns all vehicle categories from `public.vehicle_categories` ordered by `display_order` ascending.
+```json
+{
+  "startTimestamp": "2026-12-17T00:00:00.000Z",
+  "intervalCount": 4
+}
+```
 
-Sample response (`200 OK`):
+Sample response (`201 Created`):
 
 ```json
 {
   "success": true,
-  "data": [
-    {
+  "data": {
+    "isSimulated": true,
+    "dataSource": "simulated",
+    "scenario": {
       "id": "uuid",
-      "code": "car",
-      "name": "Cars",
-      "pcuFactor": 1,
-      "displayOrder": 1,
-      "description": "Passenger cars, hatchbacks, sedans, and SUVs"
-    }
-  ],
+      "code": "tp-sim-weekday-typical-v1",
+      "name": "TrafficPulse Typical Weekday Simulation (Demo)"
+    },
+    "windowStart": "2026-12-17T00:00:00.000Z",
+    "windowEnd": "2026-12-17T01:00:00.000Z",
+    "intervalMinutes": 15,
+    "intervalCount": 4,
+    "junctionCount": 10,
+    "insertedObservations": 40,
+    "insertedVehicleCounts": 280,
+    "insertedTurningMovements": 120
+  },
   "meta": {
-    "count": 7,
-    "apiVersion": "v1"
+    "apiVersion": "v1",
+    "isSimulated": true,
+    "note": "Generated traffic records are synthetic demo observations and not real Bengaluru traffic measurements."
   }
 }
 ```
-
-### 4. `GET /api/v1/junctions`
-Returns active junctions (`is_active = true`) from `public.junctions` ordered by `name` ascending. Returns `200 OK` with `data: []` and `meta.count: 0` when no active junctions exist yet.
-
-Sample response when empty (`200 OK`):
-
-```json
-{
-  "success": true,
-  "data": [],
-  "meta": {
-    "count": 0,
-    "apiVersion": "v1"
-  }
-}
-```
-
-### 5. `GET /api/v1/junctions/:id`
-Looks up a single active junction by UUID:
-- `200 OK` with `{ success: true, data: { ... }, meta: { apiVersion: "v1" } }` if found.
-- `400 Bad Request` (`INVALID_ID`) if `:id` is not a valid UUID.
-- `404 Not Found` (`JUNCTION_NOT_FOUND`) if no active junction matches `:id`.
 
 ---
 
-## Automated Tests
+## Automated Tests & Limitations
 
-Run the offline automated test suite (uses injected mock Supabase clients; no network or live credentials required):
+Run the offline automated test suite (no network or live credentials required):
 
 ```bash
 npm --prefix backend test
 ```
 
----
-
-## Live Database Verification & Current Data Limitations
-
-- **Live Supabase Verification:** Verified against `https://bcvseouobwiuuocqgkng.supabase.co` with `GET /api/v1/health` (`200`), `GET /api/v1/health/database` (`200`, `7` categories), `GET /api/v1/vehicle-categories` (`200`, returning all `7` seeded vehicle categories), `GET /api/v1/junctions` (`200`, empty array `[]`), and `GET /api/v1/junctions/:id` (`400` on invalid UUID, `404` on unknown UUID).
-- **Current Data Limitations:** `public.junctions`, `simulation_scenarios`, `traffic_observations`, `observation_vehicle_counts`, `turning_movements`, and `traffic_forecasts` currently contain `0` rows. Simulated junctions and traffic observations will be introduced in Phase 4.4 with explicit simulated-data provenance.
+- **Known Limitations:** `POST /api/v1/simulation/generate` caps requests at `96` intervals and `960` total observations per call to prevent uncontrolled database growth; no destructive reset endpoint is exposed; forecasting and historical analytics endpoints are deferred to Phase 4.5+.

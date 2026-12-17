@@ -6,6 +6,7 @@ import { createErrorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/not-found.middleware.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createJunctionRouter } from './routes/junction.routes.js';
+import { createSimulationRouter } from './routes/simulation.routes.js';
 import { createVehicleCategoryRouter } from './routes/vehicle-category.routes.js';
 
 /**
@@ -48,6 +49,7 @@ export function createApp(config, dependencies = {}) {
   app.use('/api/v1/health', createHealthRouter(config, { supabaseClient }));
   app.use('/api/v1/vehicle-categories', createVehicleCategoryRouter({ supabaseClient }));
   app.use('/api/v1/junctions', createJunctionRouter({ supabaseClient }));
+  app.use('/api/v1/simulation', createSimulationRouter({ supabaseClient }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ nodeEnv: config.nodeEnv }));

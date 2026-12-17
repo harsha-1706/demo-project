@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "init:demo": "node src/simulation/init-demo-network.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
