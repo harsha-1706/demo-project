@@ -546,6 +546,19 @@ Every core TrafficPulse use case maps directly onto the schema without expensive
 2. **Direct Frontend Read Views (Optional Future Change):** If direct client-side Supabase reads are ever introduced later, add explicit read-only (`SELECT`) RLS policies on non-sensitive tables only—never permissive public write policies.
 3. **Time Zone Bucketing:** Confirm that `Asia/Kolkata` (`IST`) aggregation remains sufficient for all demo junctions without a per-junction `timezone` column.
 
+### 11.4 Live Database Setup & Verification Status (Phase 3)
+
+Verified directly against the live TrafficPulse Supabase project (`demo-project`, project ref `bcvseouobwiuuocqgkng`, `https://bcvseouobwiuuocqgkng.supabase.co`) via `npx supabase` (`3.7.0`):
+
+- **PostgreSQL Engine Version:** `PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 15.2.0, 64-bit`.
+- **Migration Status:** `20261217000100_initial_trafficpulse_schema.sql` applied via `npx supabase db push --remote` and verified in remote migration history (`local: 20261217000100`, `remote: 20261217000100`).
+- **Tables Verified (7/7 in `public`):** `junctions`, `vehicle_categories`, `simulation_scenarios`, `traffic_observations`, `observation_vehicle_counts`, `turning_movements`, and `traffic_forecasts`.
+- **Constraints & Indexes Verified:** All primary keys, foreign keys, check constraints, unique constraints, partial unique indexes, and analytics indexes were verified in `pg_constraint` and `pg_index`, including PostgreSQL 17 `UNIQUE NULLS NOT DISTINCT` support (`indnullsnotdistinct = true` on `uq_observations_natural_key` and `uq_forecasts_target`).
+- **RLS & Security Verification:** `relrowsecurity = true` verified on all 7 tables with `0` rows in `pg_policies` for `public` (default-deny for `anon` and `authenticated`; backend-only `service_role` access). `supabase db advisors --remote` reported zero issues on any TrafficPulse table (only Supabase's pre-installed `public.rls_auto_enable()` helper appeared as a default project `WARN`).
+- **Seed Status:** `supabase/seed.sql` executed twice idempotently; `vehicle_categories` contains the exact `7` expected rows (`car`, `two_wheeler`, `three_wheeler`, `bus`, `lcv`, `truck`, `bicycle`), and all other six tables remain at `0` rows (no simulated observations generated yet).
+- **Issues Encountered During Setup:** Initial plugin OAuth sign-in failed with `{"message":"Unrecognized client_id"}` from `api.supabase.com`, so database setup switched cleanly to the official Supabase CLI workflow (`npx supabase login` + `npx supabase link --project-ref bcvseouobwiuuocqgkng`).
+- **Remaining Manual Setup:** Populate local `.env` (untracked, never committed) with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` when initializing the Express backend on `harsha-backend`.
+
 ---
 
 ## 12. Future Extensibility
