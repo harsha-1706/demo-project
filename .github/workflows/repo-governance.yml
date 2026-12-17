@@ -1,0 +1,59 @@
+name: Repository Governance
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  governance-checks:
+    name: Validate documentation and branch policy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify essential documentation and hygiene files exist
+        run: |
+          required_files=(
+            "README.md"
+            "CONTRIBUTING.md"
+            "BRANCHING_STRATEGY.md"
+            "TESTING.md"
+            "ARCHITECTURE.md"
+            "HACKATHON_WORKFLOW.md"
+            ".gitignore"
+            ".env.example"
+          )
+          for file in "${required_files[@]}"; do
+            if [ ! -s "$file" ]; then
+              echo "::error::Missing or empty required file: $file"
+              exit 1
+            fi
+          done
+          echo "All required documentation and hygiene files are present and non-empty."
+
+      - name: Ensure no .env secret files are committed
+        run: |
+          tracked_env=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$' || true)
+          if [ -n "$tracked_env" ]; then
+            echo "::error::Tracked .env file(s) detected:"
+            echo "$tracked_env"
+            exit 1
+          fi
+          echo "No committed .env secret files found."
+
+      - name: Enforce develop-only promotion into main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          if [ "${{ github.head_ref }}" != "develop" ]; then
+            echo "::error::Direct PRs from '${{ github.head_ref }}' to 'main' are not permitted. Merge into 'develop' first."
+            exit 1
+          fi
+          echo "Verified PR into 'main' originates from 'develop'."
