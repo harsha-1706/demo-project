@@ -1,0 +1,4 @@
+# TrafficPulse offline ML trainer uses Python 3.10+ standard library only
+# (ml/pure_ml.py) so it executes reliably even when native .pyd/.dll packages
+# are restricted by OS Application Control policies.
+# Optional (when OS allows native wheels): scikit-learn numpy pandas

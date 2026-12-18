@@ -1,4 +1,10 @@
 import type {
+  AiAnalyticsSummaryDto,
+  AiExplanationDto,
+  AiJunctionPredictionsResponse,
+  AiModelEvaluationDto,
+  AiPredictRequest,
+  AiPredictResponse,
   AnalyticsQueryParams,
   ApiEnvelope,
   ApiErrorEnvelope,
@@ -330,4 +336,51 @@ export async function fetchForecastComparison(
       evaluationStatus: "evaluated" | "insufficient_data";
     }
   >(`/forecasts/compare${qs}`, { signal });
+}
+
+export async function predictTrafficWithAi(
+  payload: AiPredictRequest,
+  signal?: AbortSignal
+) {
+  return requestApi<AiPredictResponse>("/ai/predict", {
+    method: "POST",
+    body: payload,
+    signal,
+  });
+}
+
+export async function fetchAiModelEvaluation(signal?: AbortSignal) {
+  return requestApi<AiModelEvaluationDto>("/ai/model/evaluation", { signal });
+}
+
+export async function fetchJunctionAiPredictions(
+  junctionId: string,
+  params?: {
+    horizonMinutes?: 15 | 30 | 60 | 120;
+    live?: boolean;
+    limit?: number;
+  },
+  signal?: AbortSignal
+) {
+  const qs = buildQueryString(params);
+  return requestApi<AiJunctionPredictionsResponse>(
+    `/ai/predictions/${encodeURIComponent(junctionId)}${qs}`,
+    { signal }
+  );
+}
+
+export async function explainAiPrediction(
+  payload: { analyticsSummary: AiAnalyticsSummaryDto } | AiPredictRequest,
+  signal?: AbortSignal
+) {
+  return requestApi<{
+    explanation: AiExplanationDto;
+    analyticsSummary: AiAnalyticsSummaryDto;
+    isPredicted: boolean;
+    isSimulationData: boolean;
+  }>("/ai/explain", {
+    method: "POST",
+    body: payload,
+    signal,
+  });
 }

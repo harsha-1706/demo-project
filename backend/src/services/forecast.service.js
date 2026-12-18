@@ -344,6 +344,7 @@ export async function listForecasts(supabaseClient, query = {}) {
     start: filters.start,
     end: filters.end,
     horizonMinutes,
+    modelName: query.modelName || FORECAST_MODEL_NAME,
     limit,
   });
 

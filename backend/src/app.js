@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { createSupabaseAdminClient } from './config/supabase.js';
 import { createErrorHandler } from './middleware/error.middleware.js';
 import { notFoundHandler } from './middleware/not-found.middleware.js';
+import { createAiRouter } from './routes/ai.routes.js';
 import { createAnalyticsRouter } from './routes/analytics.routes.js';
 import { createForecastRouter } from './routes/forecast.routes.js';
 import { createHealthRouter } from './routes/health.routes.js';
@@ -54,6 +55,7 @@ export function createApp(config, dependencies = {}) {
   app.use('/api/v1/simulation', createSimulationRouter({ supabaseClient }));
   app.use('/api/v1/analytics', createAnalyticsRouter({ supabaseClient }));
   app.use('/api/v1/forecasts', createForecastRouter({ supabaseClient }));
+  app.use('/api/v1/ai', createAiRouter({ supabaseClient }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ nodeEnv: config.nodeEnv }));
