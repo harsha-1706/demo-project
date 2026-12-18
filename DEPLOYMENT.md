@@ -38,6 +38,9 @@ Never commit `.env`, `.env.local`, or secret keys to Git. Configure values exclu
 | `CORS_ORIGIN` | Production | Yes | `https://trafficpulse-web.vercel.app` |
 | `SUPABASE_URL` | Production | Yes | `https://bcvseouobwiuuocqgkng.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Production (Sensitive) | Yes | Server-side Supabase service-role key (never exposed to browser) |
+| `AI_EXPLANATION_PROVIDER` | Production (Optional) | No | `auto` (default) \| `gemini` \| `groq` \| `none` |
+| `GEMINI_API_KEY` | Production (Sensitive, Optional) | No | Optional free-tier Google Gemini API key (server-side only; falls back to deterministic analytics if unset) |
+| `GROQ_API_KEY` | Production (Sensitive, Optional) | No | Optional free-tier Groq API key (server-side only; falls back to deterministic analytics if unset) |
 
 ### Frontend Project (`trafficpulse-web` · root `apps/web`)
 | Variable | Environment | Required | Value / Purpose |
@@ -52,12 +55,16 @@ Ensure you are authenticated with Vercel CLI (`npx vercel whoami`) on the zero-c
 
 ### Deploy / Redeploy Backend (`trafficpulse-api`)
 ```powershell
-# Inspect excluded files before upload (.env must be ignored)
+# Inspect excluded files before upload (.env must be ignored; src/ai/artifacts/traffic_ml_model_v1.json is bundled via backend/vercel.json)
 npx vercel deploy ./backend --project trafficpulse-api --dry --json
 
 # Deploy Express serverless entry (backend/api/index.js + backend/vercel.json)
 npx vercel deploy ./backend --project trafficpulse-api --prod --yes --logs
 ```
+
+> **Verified Phase 11 Deployment Snapshot (`develop` commit `ceab688965e773ad6b7af1900fb0291bbc8f0223`):**
+> - Backend: `dpl_6GJSpr9SSwNiukmg4EpF2Um2sCh5` (`● Ready`, `https://trafficpulse-api.vercel.app`)
+> - Frontend: `dpl_6Wqzvno6SfC3twbpaw4ppaYEJrxS` (`● Ready`, `https://trafficpulse-web.vercel.app`)
 
 ### Deploy / Redeploy Frontend (`trafficpulse-web`)
 ```powershell
@@ -104,6 +111,8 @@ corepack pnpm --dir apps/web exec next start -p 3100
 ```powershell
 Invoke-RestMethod http://localhost:5000/api/v1/health/database
 npm --prefix backend test
+node --test apps/web/tests/ai-predictor-helpers.test.mjs
+python -m unittest discover -s ml -p "test_*.py" -v
 corepack pnpm --dir apps/web run typecheck
 corepack pnpm --dir apps/web run lint
 ```

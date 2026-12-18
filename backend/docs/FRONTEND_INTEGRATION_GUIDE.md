@@ -11,12 +11,13 @@ This guide explains how the TrafficPulse frontend (`nihal-frontend`) consumes th
 
 ## 1. Base URL & CORS
 
+- **Production Base URL:** `https://trafficpulse-api.vercel.app/api/v1` (CORS allows `https://trafficpulse-web.vercel.app`)
 - **Local Development Base URL:** `http://localhost:5000/api/v1`
-- **Default Allowed CORS Origin:** `http://localhost:5173` (configurable via backend `CORS_ORIGIN`)
+- **Default Local Allowed CORS Origins:** `http://localhost:3000,http://localhost:3100,http://localhost:5173` (configurable via backend `CORS_ORIGIN`)
 
 ---
 
-## 2. Complete Endpoint Inventory
+## 2. Complete Endpoint Inventory (23 Endpoints)
 
 | Method | Path | DB Write? | Purpose |
 | --- | --- | --- | --- |
@@ -33,11 +34,16 @@ This guide explains how the TrafficPulse frontend (`nihal-frontend`) consumes th
 | `GET` | `/api/v1/analytics/vehicle-distribution` | No | Category counts, shares, and PCU contribution |
 | `GET` | `/api/v1/analytics/congestion` | No | Congestion tiers, junction rankings, and time-series |
 | `GET` | `/api/v1/analytics/turning-movements` | No | Left/right/straight movement totals & shares |
-| `POST` | `/api/v1/forecasts/generate` | **Yes** | Generate short-term forecasts (`15\|30\|60\|120` min) |
-| `GET` | `/api/v1/forecasts` | No | List stored forecasts with category breakdowns |
+| `POST` | `/api/v1/forecasts/generate` | **Yes** | Generate statistical short-term forecasts (`15\|30\|60\|120` min) |
+| `GET` | `/api/v1/forecasts` | No | List stored statistical forecasts (`weighted_diurnal_trend_v1`) |
 | `GET` | `/api/v1/forecasts/compare` | No | Forecast vs actual comparison & MAE/RMSE/MAPE |
 | `GET` | `/api/v1/forecasts/junctions/:id` | No | Stored forecasts for a specific junction |
 | `GET` | `/api/v1/forecasts/:id` | No | Single forecast record by UUID |
+| `POST` | `/api/v1/ai/predict` | Optional (`persist=true`) | Run Ridge Regression ML predictions (`traffic_ml_model_v1`) with grounded explanation |
+| `GET` | `/api/v1/ai/predictions` | No | List stored ML prediction records |
+| `GET` | `/api/v1/ai/predictions/:junctionId` | No | Stored ML predictions or on-demand ML inference |
+| `GET` | `/api/v1/ai/model/evaluation` | No | Walk-forward chronological evaluation report & limitations |
+| `POST` | `/api/v1/ai/explain` | No | Grounded structured explanation (`deterministic_analytics` fallback / optional server LLM) |
 
 ---
 

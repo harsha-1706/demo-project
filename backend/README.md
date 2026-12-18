@@ -2,8 +2,8 @@
 
 Modular **Node.js + Express.js** REST API backend for **TrafficPulse** (an independent Mobility Tech traffic analytics demo inspired by the Bengaluru Mobility Challenge 2024).
 
-> **Current Phase (4.7 — API Contract Verification, Postman Collection & Integration Readiness):**
-> Documents and verifies all 18 implemented REST endpoints with an OpenAPI 3.1 specification ([openapi.json](docs/openapi.json)), Postman collection & environment ([TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json)), and Frontend Integration Guide ([FRONTEND_INTEGRATION_GUIDE.md](docs/FRONTEND_INTEGRATION_GUIDE.md)). **Frontend UI and advanced ML are deferred to subsequent phases.**
+> **Integrated Status (Phase 11 — Deployed to Vercel Free):**
+> Exposes all **23 implemented REST endpoints** across Health, Reference, Simulation, Analytics, Statistical Forecasting (`weighted_diurnal_trend_v1`), and Experimental AI/ML Traffic Prediction & Grounded Explanation (`/api/v1/ai/*`), documented in [openapi.json](docs/openapi.json) (`3.1.0`), [FRONTEND_INTEGRATION_GUIDE.md](docs/FRONTEND_INTEGRATION_GUIDE.md), and Postman collection ([TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json)). Runs locally via `src/server.js` and on Vercel Serverless via `api/index.js` + `vercel.json` at `https://trafficpulse-api.vercel.app`.
 
 ---
 
@@ -14,7 +14,11 @@ backend/
   package.json
   package-lock.json
   .env.example
+  .vercelignore
+  vercel.json
   README.md
+  api/
+    index.js
   docs/
     FRONTEND_INTEGRATION_GUIDE.md
     openapi.json
@@ -24,10 +28,17 @@ backend/
   src/
     app.js
     server.js
+    ai/
+      artifacts/
+        traffic_ml_model_v1.json
+      feature-engineering.js
+      llm-explainer.js
+      ml-predictor.js
     config/
       env.js
       supabase.js
     controllers/
+      ai.controller.js
       analytics.controller.js
       forecast.controller.js
       health.controller.js
@@ -35,12 +46,14 @@ backend/
       simulation.controller.js
       vehicle-category.controller.js
     repositories/
+      ai.repository.js
       analytics.repository.js
       forecast.repository.js
       junction.repository.js
       simulation.repository.js
       vehicle-category.repository.js
     routes/
+      ai.routes.js
       analytics.routes.js
       forecast.routes.js
       health.routes.js
@@ -48,6 +61,7 @@ backend/
       simulation.routes.js
       vehicle-category.routes.js
     services/
+      ai.service.js
       analytics.service.js
       database-health.service.js
       forecast.service.js
@@ -68,6 +82,7 @@ backend/
     utils/
       errors.js
   tests/
+    ai-predictor.test.js
     analytics.test.js
     contracts.test.js
     env.test.js
@@ -262,22 +277,38 @@ Sample `POST /api/v1/forecasts/generate` request:
 
 ---
 
+## AI/ML Prediction & Grounded Explanation Endpoints (`/api/v1/ai`)
+
+- **In-Process ML Artifact (`src/ai/artifacts/traffic_ml_model_v1.json`):** Trained offline in `ml/` (Ridge Regression over 32 lag, capacity, geometry, and IST diurnal features) and executed synchronously in Node.js without external Python runtime dependencies; bundled for Vercel via `backend/vercel.json` (`includeFiles: "src/ai/artifacts/**"`).
+- **Per-Junction Origin Resolution & Model Isolation:** Omitting `startTimestamp` on `POST /api/v1/ai/predict` resolves each junction's latest completed `interval_end`. Explicit origins >30 minutes after the latest observation fail with `400 STALE_HISTORICAL_DATA`. Statistical endpoints (`/api/v1/forecasts`, `/forecasts/compare`) filter by `model_name = 'weighted_diurnal_trend_v1'` by default so persisted ML rows do not alter statistical metrics.
+- **Grounded Explanation (`src/ai/llm-explainer.js`):** Passes only computed ML `analyticsSummary` JSON (never fabricates numbers); supports optional server-side `GEMINI_API_KEY` / `GROQ_API_KEY` (`AI_EXPLANATION_PROVIDER=auto|gemini|groq|none`) and falls back automatically to `deterministic_analytics` (`mode: "structured_analytics_fallback"`) when unconfigured or rate-limited (`HTTP 429`).
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/v1/ai/predict` | `POST` | Runs single- or multi-junction ML predictions (`persist: false` default) with grounded explanation |
+| `/api/v1/ai/predictions` | `GET` | Queries stored ML forecast rows (`model_name = traffic_ml_model_v1`) |
+| `/api/v1/ai/predictions/:junctionId` | `GET` | Returns stored ML rows or runs on-demand inference (`live=false` disables fallback inference) |
+| `/api/v1/ai/model/evaluation` | `GET` | Returns chronological walk-forward CV metrics, horizon comparisons, and prototype limitations |
+| `/api/v1/ai/explain` | `POST` | Generates grounded narrative highlights for computed prediction analytics |
+
+---
+
 ## API Documentation, Postman & Frontend Integration
 
-- **OpenAPI 3.1 Specification:** [docs/openapi.json](docs/openapi.json) (machine-readable OpenAPI 3.1.0 contract covering all 18 endpoints; Swagger UI runtime middleware is intentionally omitted to avoid extra runtime dependencies).
-- **Postman Collection:** [postman/TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json) (8 folders, 19 requests with `pm.test` assertions).
+- **OpenAPI 3.1 Specification:** [docs/openapi.json](docs/openapi.json) (machine-readable OpenAPI 3.1.0 contract covering all 23 implemented endpoints; Swagger UI runtime middleware is intentionally omitted to avoid extra runtime dependencies).
+- **Postman Collection:** [postman/TrafficPulse_Mobility_Demo_API.postman_collection.json](postman/TrafficPulse_Mobility_Demo_API.postman_collection.json) (8 folders, 19 requests covering core Health, Reference, Simulation, Analytics, and Statistical Forecast endpoints with `pm.test` assertions).
 - **Postman Local Environment Example:** [postman/TrafficPulse_Local.postman_environment.example.json](postman/TrafficPulse_Local.postman_environment.example.json) (`baseUrl = http://localhost:5000`, zero secrets).
 - **Frontend Integration Guide:** [docs/FRONTEND_INTEGRATION_GUIDE.md](docs/FRONTEND_INTEGRATION_GUIDE.md).
-- **Contract Consistency Note:** Resource/analytics/forecast endpoints use `{ success, data, meta }`, while `/api/v1/health` and `/api/v1/health/database` preserve their flat Phase 4.1 health envelope. All errors use `{ success: false, error: { code, message }, timestamp }`. `GET /api/v1/forecasts` and `/compare` enforce `400 INVALID_LIMIT` when `limit > 500` (matching `/analytics/traffic-trends` at `1000`).
+- **Contract Consistency Note:** Resource/analytics/forecast/AI endpoints use `{ success, data, meta }`, while `/api/v1/health` and `/api/v1/health/database` preserve their flat Phase 4.1 health envelope. All errors use `{ success: false, error: { code, message }, timestamp }`. `GET /api/v1/forecasts` and `/compare` enforce `400 INVALID_LIMIT` when `limit > 500` (matching `/analytics/traffic-trends` at `1000`).
 
 ---
 
 ## Automated Tests & Limitations
 
-Run the offline automated test suite (no network or live credentials required):
+Run the offline automated test suite (**76 tests across 19 suites**, no network or live credentials required):
 
 ```bash
 npm --prefix backend test
 ```
 
-- **Known Limitations:** `POST /api/v1/simulation/generate` caps requests at `96` intervals and `960` total observations per call to prevent uncontrolled database growth; no destructive reset endpoint is exposed; forecasting and historical analytics endpoints are deferred to Phase 4.5+.
+- **Known Limitations:** `POST /api/v1/simulation/generate` caps requests at `96` intervals and `960` total observations per call to prevent uncontrolled database growth; no destructive reset endpoint is exposed; all simulation, statistical forecast, and ML training datasets use 24h–27h synthetic demo records rather than live Bengaluru traffic feeds.
