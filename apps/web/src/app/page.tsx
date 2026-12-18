@@ -1,15 +1,5 @@
-import { OverviewDashboard } from "@/components/dashboard/OverviewDashboard";
-import { AppShell } from "@/components/layout/AppShell";
-import { buildLiveProvenance } from "@/lib/api-mappers";
+import { LandingPageView } from "@/components/landing/LandingPageView";
 
 export default function HomePage() {
-  const provenance = buildLiveProvenance({
-    intervalLabel: "Live REST · PostgreSQL",
-  });
-
-  return (
-    <AppShell activeNavId="overview" provenance={provenance}>
-      <OverviewDashboard />
-    </AppShell>
-  );
+  return <LandingPageView />;
 }

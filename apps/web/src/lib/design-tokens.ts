@@ -50,7 +50,7 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
   {
     id: "overview",
     label: "Overview",
-    href: "/",
+    href: "/dashboard",
     status: "active",
     targetStage: "FE-01.1",
     description: "Operational traffic intelligence summary and module roadmap",
