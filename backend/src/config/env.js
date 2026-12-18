@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 
 const VALID_NODE_ENVS = new Set(['development', 'test', 'production']);
 const DEFAULT_PORT = 5000;
-const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
+const DEFAULT_CORS_ORIGIN = 'http://localhost:3000,http://localhost:3100,http://localhost:5173';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
