@@ -160,6 +160,7 @@ export function JunctionComparisonChart({
                     axisLine={false}
                   />
                   <Tooltip
+                    wrapperStyle={{ zIndex: 50, outline: "none" }}
                     content={<ComparisonTooltip />}
                     cursor={{ fill: "#FFF0E5", fillOpacity: 0.45 }}
                   />

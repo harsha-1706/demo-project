@@ -46,6 +46,18 @@ export interface NavItemConfig {
   description: string;
 }
 
+export type NavGroupId =
+  | "control-center"
+  | "traffic-intelligence"
+  | "analytics"
+  | "operations";
+
+export interface NavGroupConfig {
+  id: NavGroupId;
+  label: string;
+  items: readonly NavItemConfig[];
+}
+
 export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
   {
     id: "overview",
@@ -53,23 +65,15 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
     href: "/dashboard",
     status: "active",
     targetStage: "FE-01.1",
-    description: "Operational traffic intelligence summary and module roadmap",
+    description: "Operational traffic intelligence summary and control tower",
   },
   {
     id: "junction-monitoring",
-    label: "Junction Monitoring",
+    label: "Junctions",
     href: "/junctions",
     status: "active",
     targetStage: "FE-03",
     description: "Junction status table, severity indicators, and comparison",
-  },
-  {
-    id: "traffic-analytics",
-    label: "Traffic Analytics",
-    href: "/analytics",
-    status: "active",
-    targetStage: "Phase 5",
-    description: "Historical volume trends, vehicle shares, and congestion analysis",
   },
   {
     id: "turning-patterns",
@@ -78,6 +82,14 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
     status: "active",
     targetStage: "FE-03",
     description: "Directional approach and turning movement distribution",
+  },
+  {
+    id: "traffic-analytics",
+    label: "Historical Analytics",
+    href: "/analytics",
+    status: "active",
+    targetStage: "Phase 5",
+    description: "Historical volume trends, vehicle shares, and congestion analysis",
   },
   {
     id: "forecasting",
@@ -94,5 +106,38 @@ export const NAVIGATION_ITEMS: readonly NavItemConfig[] = [
     status: "active",
     targetStage: "Phase 5",
     description: "Scenario controls and synthetic traffic generation",
+  },
+] as const;
+
+const NAV_ITEMS_BY_ID: Record<NavItemId, NavItemConfig> = Object.fromEntries(
+  NAVIGATION_ITEMS.map((item) => [item.id, item])
+) as Record<NavItemId, NavItemConfig>;
+
+export const NAVIGATION_GROUPS: readonly NavGroupConfig[] = [
+  {
+    id: "control-center",
+    label: "Control Center",
+    items: [NAV_ITEMS_BY_ID["overview"]],
+  },
+  {
+    id: "traffic-intelligence",
+    label: "Traffic Intelligence",
+    items: [
+      NAV_ITEMS_BY_ID["junction-monitoring"],
+      NAV_ITEMS_BY_ID["turning-patterns"],
+    ],
+  },
+  {
+    id: "analytics",
+    label: "Analytics",
+    items: [
+      NAV_ITEMS_BY_ID["traffic-analytics"],
+      NAV_ITEMS_BY_ID["forecasting"],
+    ],
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    items: [NAV_ITEMS_BY_ID["simulation"]],
   },
 ] as const;

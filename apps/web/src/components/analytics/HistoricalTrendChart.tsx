@@ -172,6 +172,7 @@ export function HistoricalTrendChart({
                     tickFormatter={(v: number) => v.toLocaleString("en-US")}
                   />
                   <Tooltip
+                    wrapperStyle={{ zIndex: 50, outline: "none" }}
                     content={<HistoricalTrendTooltip />}
                     cursor={{
                       stroke: "#CBD5E1",

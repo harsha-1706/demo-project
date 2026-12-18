@@ -107,11 +107,26 @@ body {
   }
 
   .tp-reveal-section,
-  .tp-stagger-group > .tp-stagger-item {
+  .tp-stagger-group > .tp-stagger-item,
+  [data-scroll-phase] {
     animation: none !important;
+    transition: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
+}
+
+.tp-leaflet-tooltip.leaflet-tooltip {
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px -6px rgba(17, 24, 39, 0.16);
+  padding: 8px 10px;
+  opacity: 1 !important;
+}
+
+.tp-leaflet-tooltip.leaflet-tooltip-top::before {
+  border-top-color: #ffffff;
 }
 
 ::-webkit-scrollbar {

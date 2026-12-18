@@ -20,20 +20,26 @@ import {
   AnalyticsErrorState,
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
-import { JunctionSummary } from "@/components/dashboard/JunctionSummary";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import {
   ObservationFilters,
   type LiveObservationFilterState,
 } from "@/components/dashboard/ObservationFilters";
+import { OperationalStatusStrip } from "@/components/dashboard/OperationalStatusStrip";
 import { TrafficVolumeChart } from "@/components/dashboard/TrafficVolumeChart";
 import { VehicleDistributionChart } from "@/components/dashboard/VehicleDistributionChart";
 import {
+  CorridorLeafletMap,
+  type MapJunctionNode,
+} from "@/components/maps/CorridorLeafletMap";
+import {
   RevealSection,
+  ScrollReveal,
   StaggerGroup,
   StaggerItem,
 } from "@/components/motion/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
+import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import {
   fetchAnalyticsOverview,
   fetchCongestionAnalytics,
@@ -80,7 +86,7 @@ interface ConnectedModuleCard {
 const CONNECTED_MODULES: readonly ConnectedModuleCard[] = [
   {
     id: "traffic-analytics",
-    title: "Traffic Analytics",
+    title: "Historical Analytics",
     href: "/analytics",
     description:
       "Multi-interval volume trends, congestion indices, average speeds, and 7-class breakdowns.",
@@ -235,6 +241,24 @@ export function OverviewDashboard() {
   if (isLoading && !state) {
     return (
       <div className="space-y-6">
+        <OperationalStatusStrip
+          monitoredJunctionsCount={null}
+          highCongestionCount={null}
+          observationWindowIst="Loading IST window..."
+          forecastStatusLabel="Syncing forecasts..."
+          isRefreshing
+        />
+        <header className="space-y-2">
+          <span className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+            01 · Control Tower · Bengaluru North
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[#111827] sm:text-3xl">
+            Monitoring urban mobility.
+            <span className="block text-[#64748B]">
+              Loading live corridor telemetry...
+            </span>
+          </h1>
+        </header>
         <AnalyticsLoadingState heightClass="h-[110px]" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <AnalyticsLoadingState heightClass="h-[150px]" />
@@ -256,20 +280,59 @@ export function OverviewDashboard() {
 
   if (error && !state) {
     return (
-      <AnalyticsErrorState
-        code={error.code}
-        message={error.message}
-        onRetry={reload}
-      />
+      <div className="space-y-6">
+        <OperationalStatusStrip
+          monitoredJunctionsCount={null}
+          highCongestionCount={null}
+          observationWindowIst="Backend unavailable"
+          forecastStatusLabel="Unavailable"
+          isUnavailable
+        />
+        <header className="space-y-2">
+          <span className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+            01 · Control Tower · Bengaluru North
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[#111827] sm:text-3xl">
+            Monitoring urban mobility.
+            <span className="block text-[#B91C1C]">
+              Backend telemetry connection unavailable.
+            </span>
+          </h1>
+        </header>
+        <AnalyticsErrorState
+          code={error.code}
+          message={error.message}
+          onRetry={reload}
+        />
+      </div>
     );
   }
 
   if (!state) {
     return (
-      <AnalyticsEmptyState
-        title="No overview data returned"
-        description="The backend returned no traffic analytics payload."
-      />
+      <div className="space-y-6">
+        <OperationalStatusStrip
+          monitoredJunctionsCount={0}
+          highCongestionCount={0}
+          observationWindowIst="No observations"
+          forecastStatusLabel="No forecasts"
+        />
+        <header className="space-y-2">
+          <span className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+            01 · Control Tower · Bengaluru North
+          </span>
+          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[#111827] sm:text-3xl">
+            Monitoring urban mobility.
+            <span className="block text-[#64748B]">
+              Awaiting observation records.
+            </span>
+          </h1>
+        </header>
+        <AnalyticsEmptyState
+          title="No overview data returned"
+          description="The backend returned no traffic analytics payload."
+        />
+      </div>
     );
   }
 
@@ -391,8 +454,70 @@ export function OverviewDashboard() {
     (trends.partialBucketsExcluded > 0 ||
       totalObservedVehicles === totalReconciledTrendVehicles);
 
+  const activeJunctionCount = selectedJunction
+    ? 1
+    : overview.observedJunctionCount || junctions.length;
+  const volumeSparkline = trendBuckets.map((bucket) => bucket.totalVehicles);
+
+  const attentionLine =
+    highCongestionJunctionsCount > 0
+      ? `${highCongestionJunctionsCount} ${
+          highCongestionJunctionsCount === 1
+            ? "junction requires"
+            : "junctions require"
+        } attention.`
+      : scopedJunctionRows.length > 0
+        ? "All monitored junctions within normal limits."
+        : "Awaiting corridor observation records.";
+
+  const forecastStatusLabel =
+    latestForecastTotal !== null
+      ? `+30m · ${latestForecastTotal.toLocaleString("en-US")} vehicles`
+      : "Pending batch";
+
+  const junctionLookup = new Map(junctions.map((j) => [j.id, j]));
+  const mapNodes: MapJunctionNode[] = scopedJunctionRows.map((row) => {
+    const jDto = junctionLookup.get(row.junctionId);
+    return {
+      id: row.junctionId,
+      code: row.code,
+      name: row.name,
+      corridor: row.corridor,
+      latitude: jDto?.latitude ?? null,
+      longitude: jDto?.longitude ?? null,
+      primaryMetricLabel: "Vehicles",
+      primaryMetricValue: row.observedVehicles.toLocaleString("en-US"),
+      secondaryMetricLabel: "Congestion Index",
+      secondaryMetricValue:
+        row.averageCongestionIndex !== null
+          ? row.averageCongestionIndex.toFixed(2)
+          : "N/A",
+      congestionLevel: row.congestionLevel,
+      congestionIndex: row.averageCongestionIndex,
+    };
+  });
+
+  const watchlistRows = [...scopedJunctionRows].sort((a, b) => {
+    const aIdx = a.averageCongestionIndex ?? -1;
+    const bIdx = b.averageCongestionIndex ?? -1;
+    if (bIdx !== aIdx) return bIdx - aIdx;
+    return b.observedVehicles - a.observedVehicles;
+  });
+
+  const activeMapJunctionId =
+    filters.junctionId !== "all" ? filters.junctionId : null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Region B — Compact Dark Operational Status Strip */}
+      <OperationalStatusStrip
+        monitoredJunctionsCount={activeJunctionCount}
+        highCongestionCount={highCongestionJunctionsCount}
+        observationWindowIst={observationPeriodRangeIst}
+        forecastStatusLabel={forecastStatusLabel}
+        isRefreshing={isRefreshing}
+      />
+
       {error ? (
         <AnalyticsErrorState
           title="Background refresh failed"
@@ -402,24 +527,21 @@ export function OverviewDashboard() {
         />
       ) : null}
 
-      {/* Row 1A — Simulated Provenance Notice & Congestion Legend */}
+      {/* Region C — Unboxed Navlo-Inspired Editorial Decision Lead */}
       <RevealSection>
         <section
-          aria-label="Simulation notice and congestion severity legend"
-          className="flex flex-col gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+          aria-labelledby="control-tower-heading"
+          className="px-0.5 pt-0.5"
         >
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FED7AA] bg-[#FFF0E5]">
-              <Info className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
+          <div className="flex flex-col gap-3.5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-[#111827]">
-                  Simulated Mobility Analytics &middot; Live REST API
+                <span className="inline-flex items-center rounded border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
+                  01 · Control Tower · Bengaluru North
                 </span>
-                <Badge tone="brand">
-                  {overview.totalObservations.toLocaleString("en-US")} observations
-                </Badge>
+                <span className="font-mono text-[11px] font-medium text-[#64748B]">
+                  {overview.totalObservations.toLocaleString("en-US")} simulated records
+                </span>
                 {isRefreshing ? (
                   <Badge tone="neutral">
                     <RefreshCw
@@ -430,39 +552,58 @@ export function OverviewDashboard() {
                   </Badge>
                 ) : null}
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-[#64748B]">
-                All metrics below are fetched live from Express REST APIs backed by
-                synthetic demo traffic records in Supabase PostgreSQL — not live
-                CCTV or real-world Bengaluru telemetry.
+
+              <h1
+                id="control-tower-heading"
+                className="text-2xl font-extrabold tracking-[-0.03em] text-[#111827] sm:text-[32px] sm:leading-[1.08]"
+              >
+                Monitoring urban mobility.{" "}
+                <span
+                  className={
+                    highCongestionJunctionsCount > 0
+                      ? "text-[#C2410C]"
+                      : scopedJunctionRows.length > 0
+                        ? "text-[#15803D]"
+                        : "text-[#64748B]"
+                  }
+                >
+                  {attentionLine}
+                </span>
+              </h1>
+
+              <p className="flex items-center gap-1.5 text-xs text-[#64748B]">
+                <Info
+                  className="h-3.5 w-3.5 shrink-0 text-[#C2410C]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Scope: <strong className="font-semibold text-[#111827]">{selectedJunctionLabel}</strong>{" "}
+                  &middot; {observationPeriodRangeIst} &middot; Synthetic Express/PostgreSQL corridor data (not live CCTV).
+                </span>
               </p>
             </div>
-          </div>
 
-          <div
-            aria-label="Congestion severity legend"
-            className="flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-3 sm:shrink-0 sm:border-t-0 sm:pt-0"
-          >
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-1 text-xs font-medium text-[#15803D]">
-              <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
-              Low
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-xs font-medium text-[#B45309]">
-              <span className="h-2 w-2 rounded-full bg-[#D97706]" />
-              Moderate
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-1 text-xs font-medium text-[#B91C1C]">
-              <span className="h-2 w-2 rounded-full bg-[#DC2626]" />
-              High / Severe
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-1 text-xs font-medium text-[#6D28D9]">
-              <span className="h-2 w-2 rounded-full bg-[#7C3AED]" />
-              Predicted
-            </span>
+            <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
+              <Link
+                href="/junctions"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#171717] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00]"
+              >
+                <span>Junction Explorer</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/simulation"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF6B00] px-3 py-1.5 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#EA580C] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C]"
+              >
+                <span>Simulation Studio</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
         </section>
       </RevealSection>
 
-      {/* Row 1B — Live Observation Filters */}
+      {/* Compact Observation Filters */}
       <ObservationFilters
         junctions={junctions}
         windowOptions={windowOptions}
@@ -480,68 +621,46 @@ export function OverviewDashboard() {
         onReset={handleResetFilters}
       />
 
-      {/* Row 2 — Four Live KPI Cards */}
+      {/* Region D — Compact Navlo-Proportioned KPI Cards */}
       <section aria-labelledby="kpi-section-heading">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2
-              id="kpi-section-heading"
-              className="text-base font-semibold tracking-tight text-[#111827]"
-            >
-              Key Mobility Indicators
-            </h2>
-            <p className="text-xs text-[#64748B]">
-              Scope: {selectedJunctionLabel} &middot; {observationPeriodRangeIst}
-            </p>
-          </div>
-        </div>
-
-        <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StaggerItem>
+        <h2 id="kpi-section-heading" className="sr-only">
+          Key Mobility Indicators
+        </h2>
+        <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StaggerItem className="h-full">
             <KpiCard
-              label="Total Observed Vehicles"
+              kpiCode="KPI 01"
+              label="Total Observed"
               value={totalObservedVehicles.toLocaleString("en-US")}
               unit="vehicles"
-              context={`Total PCU: ${totalPcu.toLocaleString("en-US", {
+              context={`PCU ${totalPcu.toLocaleString("en-US", {
                 maximumFractionDigits: 1,
-              })} across ${selectedJunctionLabel}.`}
-              badgeText="Simulated Data"
+              })} · ${selectedJunctionLabel}`}
               tone="brand"
-              icon={
-                <Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+              sparkline={
+                volumeSparkline.length >= 2 ? volumeSparkline : undefined
               }
-              footer={
-                <div className="flex items-center justify-between text-xs text-[#64748B]">
-                  <span>Observation window</span>
-                  <span className="font-mono font-medium text-[#111827] tabular-nums">
-                    {observationPeriodRangeIst}
-                  </span>
-                </div>
+              icon={
+                <Car className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
               }
             />
           </StaggerItem>
 
-          <StaggerItem>
+          <StaggerItem className="h-full">
             <KpiCard
-              label="Active Junctions"
-              value={String(
-                selectedJunction ? 1 : overview.observedJunctionCount || junctions.length
-              )}
-              unit={
-                (selectedJunction ? 1 : junctions.length) === 1
-                  ? "junction"
-                  : "junctions"
-              }
-              context={`Total network nodes in Supabase: ${overview.totalJunctions}.`}
-              badgeText="Active Scope"
+              kpiCode="KPI 02"
+              label="Monitored Junctions"
+              value={String(activeJunctionCount)}
+              unit={activeJunctionCount === 1 ? "node" : "nodes"}
+              context={`${overview.totalJunctions} corridor nodes registered in network`}
               tone="neutral"
               icon={
-                <MapPin className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+                <MapPin className="h-3.5 w-3.5 text-[#111827]" aria-hidden="true" />
               }
               footer={
-                <div className="flex items-center justify-between text-xs text-[#64748B]">
+                <div className="flex items-center justify-between text-[11px] text-[#64748B]">
                   <span>Avg Congestion Index</span>
-                  <span className="font-mono font-medium text-[#111827] tabular-nums">
+                  <span className="font-mono font-semibold text-[#111827] tabular-nums">
                     {overview.averageCongestionIndex !== null
                       ? overview.averageCongestionIndex.toFixed(2)
                       : "Unavailable"}
@@ -551,34 +670,35 @@ export function OverviewDashboard() {
             />
           </StaggerItem>
 
-          <StaggerItem>
+          <StaggerItem className="h-full">
             <KpiCard
-              label="High / Severe Junctions"
+              kpiCode="KPI 03"
+              label="High Congestion"
               value={String(highCongestionJunctionsCount)}
               unit={highCongestionJunctionsCount === 1 ? "junction" : "junctions"}
+              isAlert={highCongestionJunctionsCount > 0}
               context={
                 overview.mostCongestedJunction
-                  ? `Most congested: ${overview.mostCongestedJunction.junctionName} (${overview.mostCongestedJunction.averageCongestionIndex.toFixed(
+                  ? `Peak: ${overview.mostCongestedJunction.junctionName} (${overview.mostCongestedJunction.averageCongestionIndex.toFixed(
                       2
                     )})`
-                  : "No congestion observations recorded in range."
+                  : "No congestion observations recorded."
               }
-              badgeText="Congestion"
               tone="high"
               icon={
                 <AlertTriangle
-                  className="h-4 w-4 text-[#DC2626]"
+                  className="h-3.5 w-3.5 text-[#DC2626]"
                   aria-hidden="true"
                 />
               }
               footer={
-                <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
                   <span className="text-[#B91C1C]">
                     {highCongestionJunctionsCount} High
                   </span>
                   <span className="text-[#94A3B8]">&middot;</span>
                   <span className="text-[#B45309]">
-                    {moderateCongestionJunctionsCount} Moderate
+                    {moderateCongestionJunctionsCount} Mod
                   </span>
                   <span className="text-[#94A3B8]">&middot;</span>
                   <span className="text-[#15803D]">
@@ -589,26 +709,26 @@ export function OverviewDashboard() {
             />
           </StaggerItem>
 
-          <StaggerItem>
+          <StaggerItem className="h-full">
             <KpiCard
-              label="Next 30-Minute Forecast"
+              kpiCode="KPI 04"
+              label="Next 30-Min Forecast"
               value={
                 latestForecastTotal !== null
                   ? latestForecastTotal.toLocaleString("en-US")
                   : "Pending"
               }
               unit={latestForecastTotal !== null ? "vehicles" : ""}
-              context="Statistical baseline prediction computed from simulated observations."
-              badgeText="Predicted (Sim Basis)"
+              context="Statistical baseline projection (simulated basis)"
               tone="forecast"
               icon={
                 <TrendingUp
-                  className="h-4 w-4 text-[#7C3AED]"
+                  className="h-3.5 w-3.5 text-[#7C3AED]"
                   aria-hidden="true"
                 />
               }
               footer={
-                <div className="flex items-center justify-between text-xs text-[#64748B]">
+                <div className="flex items-center justify-between text-[11px] text-[#64748B]">
                   <span className="truncate pr-2 font-medium text-[#6D28D9]">
                     {latestForecastWindowIst}
                   </span>
@@ -616,7 +736,7 @@ export function OverviewDashboard() {
                     href="/forecasting"
                     className="shrink-0 font-semibold text-[#6D28D9] underline-offset-2 hover:underline"
                   >
-                    Open Forecast
+                    Inspect
                   </Link>
                 </div>
               }
@@ -625,161 +745,253 @@ export function OverviewDashboard() {
         </StaggerGroup>
       </section>
 
-      {/* Row 3 — Primary Analytics */}
+      {/* Region E — Primary Mobility Intelligence Workspace (60:40 Corridor Map + Congestion Watchlist) */}
       <section
-        aria-label="Primary traffic analytics"
+        aria-label="Primary Bengaluru corridor map and congestion watchlist"
         className="grid grid-cols-1 gap-4 xl:grid-cols-12"
       >
-        <div className="xl:col-span-8">
-          <TrafficVolumeChart
-            buckets={trendBuckets}
-            intervalMinutes={filters.intervalMinutes}
-            selectedScopeLabel={selectedJunctionLabel}
-            totalReconciledVehicles={totalReconciledTrendVehicles}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-        <div className="xl:col-span-4">
-          <VehicleDistributionChart
-            categories={categoryItems}
-            totalVehicles={totalReconciledCategoryVehicles}
-            observationPeriodLabel={observationPeriodRangeIst}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-      </section>
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:p-5 xl:col-span-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold tracking-tight text-[#111827]">
+                  Bengaluru Corridor Map
+                </h2>
+                <Badge tone="brand">Geographic Overview</Badge>
+              </div>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Select any junction marker to focus metrics or inspect its congestion profile.
+              </p>
+            </div>
+            {activeMapJunctionId ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setFilters((prev) => ({ ...prev, junctionId: "all" }))
+                }
+                className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#111827] hover:border-[#FF6B00] hover:text-[#C2410C]"
+              >
+                Show All Nodes
+              </button>
+            ) : null}
+          </div>
 
-      {/* Row 4 — Supporting Analytics */}
-      <section
-        aria-label="Supporting analytics"
-        className="grid grid-cols-1 gap-4 xl:grid-cols-12"
-      >
-        <div className="xl:col-span-7">
-          <JunctionSummary
-            rows={scopedJunctionRows}
-            sortOrder={filters.junctionSort}
-            onToggleSort={() =>
+          <CorridorLeafletMap
+            nodes={mapNodes}
+            selectedJunctionId={activeMapJunctionId}
+            onSelectJunction={(jId) =>
               setFilters((prev) => ({
                 ...prev,
-                junctionSort: prev.junctionSort === "desc" ? "asc" : "desc",
+                junctionId: prev.junctionId === jId ? "all" : jId,
               }))
             }
-            onSelectJunction={(junctionId) =>
-              setFilters((prev) => ({
-                ...prev,
-                junctionId: prev.junctionId === junctionId ? "all" : junctionId,
-              }))
-            }
-            selectedJunctionId={filters.junctionId}
-            onResetFilters={handleResetFilters}
+            heightClass="h-[360px]"
           />
         </div>
 
-        <div className="flex flex-col gap-4 xl:col-span-5">
-          <section
-            aria-labelledby="observation-summary-heading"
-            className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
-          >
-            <div className="flex items-start justify-between gap-2">
+        <aside
+          aria-labelledby="watchlist-heading"
+          className="flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:p-5 xl:col-span-5"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h3
-                  id="observation-summary-heading"
-                  className="text-base font-semibold tracking-tight text-[#111827]"
+                <h2
+                  id="watchlist-heading"
+                  className="text-base font-bold tracking-tight text-[#111827]"
                 >
-                  Observation Summary
-                </h3>
-                <p className="mt-1 text-xs text-[#64748B]">
-                  Cross-endpoint reconciliation from live PostgreSQL queries
+                  Congestion Watchlist
+                </h2>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  Prioritized by observed congestion index ({observationPeriodRangeIst})
                 </p>
               </div>
-              <Badge tone={isReconciled ? "low" : "moderate"}>
-                <CheckCircle2
-                  className="h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span>
-                  {isReconciled
-                    ? "Reconciled"
-                    : `${trends.partialBucketsExcluded} partial excluded`}
-                </span>
-              </Badge>
-            </div>
-
-            <dl className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-xs">
-              <div>
-                <dt className="text-[#64748B]">Selected Scope</dt>
-                <dd className="mt-0.5 font-semibold text-[#111827]">
-                  {selectedJunctionLabel}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#64748B]">Time Window (IST)</dt>
-                <dd className="mt-0.5 font-mono font-semibold text-[#111827] tabular-nums">
-                  {observationPeriodRangeIst}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#64748B]">Trend Bucket Total</dt>
-                <dd className="mt-0.5 font-mono font-semibold text-[#111827] tabular-nums">
-                  {totalReconciledTrendVehicles.toLocaleString("en-US")} vehicles
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[#64748B]">7-Class Category Sum</dt>
-                <dd className="mt-0.5 font-mono font-semibold text-[#111827] tabular-nums">
-                  {totalReconciledCategoryVehicles.toLocaleString("en-US")}{" "}
-                  vehicles
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section
-            aria-labelledby="connected-modules-heading"
-            className="flex-1 rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3
-                id="connected-modules-heading"
-                className="text-sm font-semibold text-[#111827]"
+              <Link
+                href="/junctions"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#C2410C] hover:underline"
               >
-                Connected Mobility Modules
-              </h3>
-              <Badge tone="low">Live API</Badge>
+                <span>Open Explorer</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2.5">
-              {CONNECTED_MODULES.map((mod) => {
-                const Icon = mod.icon;
-                return (
-                  <Link
-                    key={mod.id}
-                    href={mod.href}
-                    className="group flex flex-col justify-between rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3 transition-colors hover:border-[#FF6B00]/50 hover:bg-[#FFF0E5]/50"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2 text-xs font-semibold text-[#111827]">
-                        <Icon
-                          className="h-3.5 w-3.5 shrink-0 text-[#C2410C]"
-                          aria-hidden="true"
-                        />
-                        <span>{mod.title}</span>
-                      </span>
-                      <ArrowUpRight
-                        className="h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#C2410C]"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#64748B]">
-                      {mod.description}
-                    </p>
-                  </Link>
-                );
-              })}
-            </div>
-          </section>
-        </div>
+            {watchlistRows.length === 0 ? (
+              <div className="mt-4">
+                <AnalyticsEmptyState
+                  title="No junctions in current scope"
+                  description="Reset filters to view active Bengaluru corridor junctions."
+                  onResetFilters={handleResetFilters}
+                />
+              </div>
+            ) : (
+              <ul className="mt-3.5 space-y-2">
+                {watchlistRows.map((row) => {
+                  const isFocused = filters.junctionId === row.junctionId;
+                  return (
+                    <li key={row.junctionId}>
+                      <div
+                        className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
+                          isFocused
+                            ? "border-[#FF6B00] bg-[#FFF0E5]/55"
+                            : "border-[#E5E7EB] bg-[#F8FAFC] hover:border-[#CBD5E1] hover:bg-white"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFilters((prev) => ({
+                              ...prev,
+                              junctionId:
+                                prev.junctionId === row.junctionId
+                                  ? "all"
+                                  : row.junctionId,
+                            }))
+                          }
+                          aria-pressed={isFocused}
+                          className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00]"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <CongestionBadge level={row.congestionLevel} />
+                            <span className="font-mono text-[11px] font-semibold text-[#475569]">
+                              {row.code}
+                            </span>
+                          </div>
+                          <div className="mt-1 truncate text-xs font-bold text-[#111827]">
+                            {row.name}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-[#64748B]">
+                            {row.corridor}
+                          </div>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-3 text-right">
+                          <div>
+                            <div className="font-mono text-xs font-bold text-[#111827] tabular-nums">
+                              {row.observedVehicles.toLocaleString("en-US")}
+                            </div>
+                            <div className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                              Idx{" "}
+                              {row.averageCongestionIndex !== null
+                                ? row.averageCongestionIndex.toFixed(2)
+                                : "--"}
+                            </div>
+                          </div>
+                          <Link
+                            href="/junctions"
+                            aria-label={`Inspect ${row.name} in Junction Explorer`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#475569] transition-colors hover:border-[#FF6B00] hover:text-[#C2410C]"
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="mt-4 border-t border-[#E5E7EB] pt-3 text-[11px] text-[#64748B]">
+            Click any junction to highlight its marker and filter volume trends.
+          </div>
+        </aside>
       </section>
+
+      {/* Region F — Supporting Analytics (Viewport Scroll Reveal) */}
+      <ScrollReveal>
+        <section
+          aria-label="Corridor traffic volume and fleet breakdown"
+          className="grid grid-cols-1 gap-4 xl:grid-cols-12"
+        >
+          <div className="xl:col-span-7">
+            <TrafficVolumeChart
+              buckets={trendBuckets}
+              intervalMinutes={filters.intervalMinutes}
+              selectedScopeLabel={selectedJunctionLabel}
+              totalReconciledVehicles={totalReconciledTrendVehicles}
+              onResetFilters={handleResetFilters}
+            />
+          </div>
+          <div className="xl:col-span-5">
+            <VehicleDistributionChart
+              categories={categoryItems}
+              totalVehicles={totalReconciledCategoryVehicles}
+              observationPeriodLabel={observationPeriodRangeIst}
+              onResetFilters={handleResetFilters}
+            />
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Region G — Observation Reconciliation & Analytical Deep Links */}
+      <ScrollReveal delay={0.07}>
+        <section
+          aria-labelledby="observation-summary-heading"
+          className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  id="observation-summary-heading"
+                  className="text-base font-bold tracking-tight text-[#111827]"
+                >
+                  Observation Reconciliation &amp; Analytical Modules
+                </h2>
+                <Badge tone={isReconciled ? "low" : "moderate"}>
+                  <CheckCircle2
+                    className="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {isReconciled
+                      ? "Cross-Endpoint Reconciled"
+                      : `${trends.partialBucketsExcluded} partial excluded`}
+                  </span>
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-[#64748B]">
+                Scope: {selectedJunctionLabel} &middot; {observationPeriodRangeIst} &middot; Trend Sum:{" "}
+                <span className="font-mono font-semibold text-[#111827] tabular-nums">
+                  {totalReconciledTrendVehicles.toLocaleString("en-US")}
+                </span>{" "}
+                &middot; 7-Class Sum:{" "}
+                <span className="font-mono font-semibold text-[#111827] tabular-nums">
+                  {totalReconciledCategoryVehicles.toLocaleString("en-US")}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {CONNECTED_MODULES.map((mod) => {
+              const Icon = mod.icon;
+              return (
+                <Link
+                  key={mod.id}
+                  href={mod.href}
+                  className="group flex items-center justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3.5 py-2.5 transition-colors hover:border-[#FF6B00]/60 hover:bg-[#FFF0E5]/50"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Icon
+                      className="h-4 w-4 shrink-0 text-[#C2410C]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-xs font-semibold text-[#111827]">
+                      {mod.title}
+                    </span>
+                  </span>
+                  <ArrowUpRight
+                    className="h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#C2410C]"
+                    aria-hidden="true"
+                  />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      </ScrollReveal>
     </div>
   );
 }

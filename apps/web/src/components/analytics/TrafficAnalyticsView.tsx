@@ -17,7 +17,12 @@ import {
 } from "@/components/dashboard/AnalyticsStates";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import {
+  CorridorLeafletMap,
+  type MapJunctionNode,
+} from "@/components/maps/CorridorLeafletMap";
+import {
   RevealSection,
+  ScrollReveal,
   StaggerGroup,
   StaggerItem,
 } from "@/components/motion/MotionPrimitives";
@@ -29,7 +34,10 @@ import {
   fetchVehicleCategories,
   isApiClientError,
 } from "@/lib/api-client";
-import { mapJunctionDtoToMetadata } from "@/lib/api-mappers";
+import {
+  classifyCongestionLevel,
+  mapJunctionDtoToMetadata,
+} from "@/lib/api-mappers";
 import {
   addIstDays,
   buildDynamicHistoricalPresets,
@@ -201,6 +209,9 @@ export function TrafficAnalyticsView() {
   const [filterOverrides, setFilterOverrides] = useState<
     Partial<HistoricalFilterState>
   >({});
+  const [activeTab, setActiveTab] = useState<
+    "peaks-insights" | "category-junctions" | "heatmap" | "table"
+  >("peaks-insights");
 
   const filters: HistoricalFilterState = useMemo(
     () => ({
@@ -444,6 +455,40 @@ export function TrafficAnalyticsView() {
       ? selectedCategoryObj.name
       : "All 7 Vehicle Classes";
 
+    const historicalMapNodes: MapJunctionNode[] = junctions.map((j) => {
+      const jPoints = rebucketTrendPointsIst(
+        perJunctionMap.get(j.id) ?? [],
+        filters.intervalMinutes,
+        filters.categoryCode
+      ).filter((p) => p.observationCount > 0);
+      const totalV = jPoints.reduce((s, p) => s + p.totalVehicles, 0);
+      const congValues = jPoints
+        .map((p) => p.averageCongestionIndex)
+        .filter((v): v is number => v !== null && Number.isFinite(v));
+      const avgCong =
+        congValues.length > 0
+          ? Number(
+              (
+                congValues.reduce((s, v) => s + v, 0) / congValues.length
+              ).toFixed(2)
+            )
+          : null;
+      return {
+        id: j.id,
+        code: j.code,
+        name: j.name,
+        corridor: j.corridor ?? "Demo Corridor",
+        latitude: j.latitude,
+        longitude: j.longitude,
+        primaryMetricLabel: "Period Vehicles",
+        primaryMetricValue: totalV.toLocaleString("en-US"),
+        secondaryMetricLabel: "Avg Congestion",
+        secondaryMetricValue: avgCong !== null ? avgCong.toFixed(2) : "N/A",
+        congestionLevel: classifyCongestionLevel(avgCong),
+        congestionIndex: avgCong,
+      };
+    });
+
     const insights = computeLiveHistoricalInsights({
       totalObservedVehicles,
       observedDaysCount,
@@ -486,6 +531,7 @@ export function TrafficAnalyticsView() {
       table,
       selectedScopeLabel,
       selectedCategoryLabel,
+      historicalMapNodes,
     };
   }, [bootstrap, sliceData, validation, filters, categoryOptions]);
 
@@ -664,45 +710,46 @@ export function TrafficAnalyticsView() {
       ) : computedView ? (
         <>
           {/* Four Historical Summary KPI Cards */}
-          <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StaggerItem>
+          <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            <StaggerItem className="h-full">
               <KpiCard
-                label="Total Observed Vehicles"
+                kpiCode="KPI 01"
+                label="Total Observed"
                 value={computedView.summary.totalObservedVehicles.toLocaleString(
                   "en-US"
                 )}
                 unit="vehicles"
                 context={`${computedView.selectedScopeLabel} · ${computedView.selectedCategoryLabel}`}
-                badgeText="Simulated"
                 tone="brand"
                 icon={
-                  <Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+                  <Car className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
                 }
               />
             </StaggerItem>
 
-            <StaggerItem>
+            <StaggerItem className="h-full">
               <KpiCard
+                kpiCode="KPI 02"
                 label="Average per Interval"
                 value={computedView.summary.averageVehiclesPerInterval.toLocaleString(
                   "en-US"
                 )}
                 unit={intervalUnitLabel}
-                context={`Computed across ${computedView.summary.intervalCount} non-empty buckets (${computedView.summary.observedDaysCount} days).`}
-                badgeText="Aggregated"
+                context={`${computedView.summary.intervalCount} non-empty buckets (${computedView.summary.observedDaysCount} days)`}
                 tone="neutral"
                 icon={
                   <Activity
-                    className="h-4 w-4 text-[#111827]"
+                    className="h-3.5 w-3.5 text-[#111827]"
                     aria-hidden="true"
                   />
                 }
               />
             </StaggerItem>
 
-            <StaggerItem>
+            <StaggerItem className="h-full">
               <KpiCard
-                label="Busiest Observed Period"
+                kpiCode="KPI 03"
+                label="Busiest Period"
                 value={computedView.summary.busiestPeriodVehicles.toLocaleString(
                   "en-US"
                 )}
@@ -711,20 +758,20 @@ export function TrafficAnalyticsView() {
                   computedView.summary.busiestPeriodLabel ??
                   "No peak period in current selection."
                 }
-                badgeText="Peak Bucket"
                 tone="brand"
                 icon={
                   <Flame
-                    className="h-4 w-4 text-[#C2410C]"
+                    className="h-3.5 w-3.5 text-[#C2410C]"
                     aria-hidden="true"
                   />
                 }
               />
             </StaggerItem>
 
-            <StaggerItem>
+            <StaggerItem className="h-full">
               <KpiCard
-                label="Highest-Volume Junction"
+                kpiCode="KPI 04"
+                label="Top Volume Node"
                 value={
                   computedView.summary.highestVolumeJunction
                     ? computedView.summary.highestVolumeJunction.vehicles.toLocaleString(
@@ -738,11 +785,10 @@ export function TrafficAnalyticsView() {
                     ? `${computedView.summary.highestVolumeJunction.name} (${computedView.summary.highestVolumeJunction.code})`
                     : "No junction observations in selection."
                 }
-                badgeText="Top Volume"
                 tone="neutral"
                 icon={
                   <Award
-                    className="h-4 w-4 text-[#111827]"
+                    className="h-3.5 w-3.5 text-[#111827]"
                     aria-hidden="true"
                   />
                 }
@@ -750,95 +796,196 @@ export function TrafficAnalyticsView() {
             </StaggerItem>
           </StaggerGroup>
 
-          {/* Primary Historical Trend Chart */}
-          <HistoricalTrendChart
-            points={computedView.trendPoints}
-            intervalMinutes={filters.intervalMinutes}
-            scopeLabel={computedView.selectedScopeLabel}
-            categoryLabel={computedView.selectedCategoryLabel}
-            totalObservedVehicles={computedView.summary.totalObservedVehicles}
-            onResetFilters={handleResetFilters}
-          />
-
-          {/* Peak-Hour Analysis & Vehicle Category Trends */}
+          {/* Primary Historical Trend + Period Geographic Snapshot Map */}
           <section
-            aria-label="Peak hour and vehicle composition trends"
+            aria-label="Primary historical traffic trend and geographic snapshot"
             className="grid grid-cols-1 gap-4 xl:grid-cols-12"
           >
-            <div className="xl:col-span-5">
-              <PeakHourAnalysisChart
-                hours={computedView.peakHours}
-                isSingleDayView={computedView.isSingleDayView}
+            <div className="xl:col-span-7">
+              <HistoricalTrendChart
+                points={computedView.trendPoints}
+                intervalMinutes={filters.intervalMinutes}
                 scopeLabel={computedView.selectedScopeLabel}
+                categoryLabel={computedView.selectedCategoryLabel}
+                totalObservedVehicles={computedView.summary.totalObservedVehicles}
                 onResetFilters={handleResetFilters}
               />
             </div>
-            <div className="xl:col-span-7">
-              <VehicleCategoryTrendsChart
-                points={computedView.trendPoints}
-                selectedCategory={filters.categoryCode}
-                categories={categoryOptions}
-                totalObservedVehicles={
-                  computedView.summary.totalObservedVehicles
+
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs xl:col-span-5">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold tracking-tight text-[#111827]">
+                    Period Congestion Snapshot
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#64748B]">
+                    Aggregated historical period averages by node ({filters.startDateIst} to {filters.endDateIst}).
+                  </p>
+                </div>
+                {filters.junctionId !== "all" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateFilters(() => ({ junctionId: "all", tablePage: 1 }))
+                    }
+                    className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#111827] hover:border-[#FF6B00] hover:text-[#C2410C]"
+                  >
+                    All Nodes
+                  </button>
+                ) : null}
+              </div>
+
+              <CorridorLeafletMap
+                nodes={computedView.historicalMapNodes}
+                selectedJunctionId={
+                  filters.junctionId !== "all" ? filters.junctionId : null
                 }
-                onResetFilters={handleResetFilters}
+                onSelectJunction={(jId) =>
+                  updateFilters(() => ({
+                    junctionId: filters.junctionId === jId ? "all" : jId,
+                    tablePage: 1,
+                  }))
+                }
+                heightClass="h-[290px]"
+                modeLabel="Historical Period Averages · Simulated"
               />
             </div>
           </section>
 
-          {/* Junction Trend Comparison */}
-          <JunctionTrendComparisonChart
-            junctions={junctionMetadataList}
-            columns={computedView.comparisonSeries.columns}
-            activeJunctionIds={computedView.comparisonSeries.activeJunctionIds}
-            isSingleJunctionScope={filters.junctionId !== "all"}
-            onToggleComparisonJunction={(jId) =>
-              updateFilters((prev) => {
-                const exists = prev.comparisonJunctionIds.includes(jId);
-                const nextIds = exists
-                  ? prev.comparisonJunctionIds.filter((x) => x !== jId)
-                  : [...prev.comparisonJunctionIds, jId];
-                return { comparisonJunctionIds: nextIds };
-              })
-            }
-            onResetFilters={handleResetFilters}
-          />
+          {/* Progressive Disclosure Tabs for Secondary Historical Analytics */}
+          <ScrollReveal>
+            <section
+              aria-label="Detailed historical analysis views"
+              className="space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-white p-3 shadow-xs">
+                <div>
+                  <h2 className="text-sm font-bold text-[#111827]">
+                    Detailed Historical Analysis
+                  </h2>
+                  <p className="text-[11px] text-[#64748B]">
+                    Switch analytical modules without stacking overlapping graphs simultaneously.
+                  </p>
+                </div>
 
-          {/* Congestion History Heatmap */}
-          <CongestionHeatmap
-            columns={computedView.heatmap.columns}
-            rows={computedView.heatmap.rows}
-            hasCongestionData={computedView.heatmap.hasCongestionData}
-            onResetFilters={handleResetFilters}
-          />
+                <div
+                  role="tablist"
+                  aria-label="Historical analytics sections"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {(
+                    [
+                      ["peaks-insights", "Peak Hours & Insights"],
+                      ["category-junctions", "Categories & Junctions"],
+                      ["heatmap", "Congestion Heatmap"],
+                      ["table", "Observations Table"],
+                    ] as const
+                  ).map(([tabId, label]) => {
+                    const selected = activeTab === tabId;
+                    return (
+                      <button
+                        key={tabId}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setActiveTab(tabId)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] ${
+                          selected
+                            ? "bg-[#171717] text-white shadow-xs"
+                            : "bg-[#F5F6F8] text-[#475569] hover:bg-[#E5E7EB]/60 hover:text-[#111827]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {/* Period Comparison & Deterministic Summary Insights */}
-          <PeriodComparisonAndInsights
-            comparison={computedView.periodComparison}
-            insights={computedView.insights}
-          />
+              {activeTab === "peaks-insights" ? (
+                <div className="space-y-4">
+                  <PeakHourAnalysisChart
+                    hours={computedView.peakHours}
+                    isSingleDayView={computedView.isSingleDayView}
+                    scopeLabel={computedView.selectedScopeLabel}
+                    onResetFilters={handleResetFilters}
+                  />
+                  <PeriodComparisonAndInsights
+                    comparison={computedView.periodComparison}
+                    insights={computedView.insights}
+                  />
+                </div>
+              ) : null}
 
-          {/* Detailed Historical Observation Bucket Table */}
-          <HistoricalObservationTable
-            rows={computedView.table.rows}
-            totalRows={computedView.table.totalRows}
-            currentPage={computedView.table.currentPage}
-            totalPages={computedView.table.totalPages}
-            sortBy={filters.tableSortBy}
-            sortOrder={filters.tableSortOrder}
-            onToggleSort={(col) =>
-              updateFilters((prev) => ({
-                tableSortBy: col,
-                tableSortOrder:
-                  prev.tableSortBy === col && prev.tableSortOrder === "desc"
-                    ? "asc"
-                    : "desc",
-                tablePage: 1,
-              }))
-            }
-            onChangePage={(tablePage) => updateFilters(() => ({ tablePage }))}
-            onResetFilters={handleResetFilters}
-          />
+              {activeTab === "category-junctions" ? (
+                <div className="space-y-4">
+                  <VehicleCategoryTrendsChart
+                    points={computedView.trendPoints}
+                    selectedCategory={filters.categoryCode}
+                    categories={categoryOptions}
+                    totalObservedVehicles={
+                      computedView.summary.totalObservedVehicles
+                    }
+                    onResetFilters={handleResetFilters}
+                  />
+                  <JunctionTrendComparisonChart
+                    junctions={junctionMetadataList}
+                    columns={computedView.comparisonSeries.columns}
+                    activeJunctionIds={
+                      computedView.comparisonSeries.activeJunctionIds
+                    }
+                    isSingleJunctionScope={filters.junctionId !== "all"}
+                    onToggleComparisonJunction={(jId) =>
+                      updateFilters((prev) => {
+                        const exists =
+                          prev.comparisonJunctionIds.includes(jId);
+                        const nextIds = exists
+                          ? prev.comparisonJunctionIds.filter((x) => x !== jId)
+                          : [...prev.comparisonJunctionIds, jId];
+                        return { comparisonJunctionIds: nextIds };
+                      })
+                    }
+                    onResetFilters={handleResetFilters}
+                  />
+                </div>
+              ) : null}
+
+              {activeTab === "heatmap" ? (
+                <CongestionHeatmap
+                  columns={computedView.heatmap.columns}
+                  rows={computedView.heatmap.rows}
+                  hasCongestionData={computedView.heatmap.hasCongestionData}
+                  onResetFilters={handleResetFilters}
+                />
+              ) : null}
+
+              {activeTab === "table" ? (
+                <HistoricalObservationTable
+                  rows={computedView.table.rows}
+                  totalRows={computedView.table.totalRows}
+                  currentPage={computedView.table.currentPage}
+                  totalPages={computedView.table.totalPages}
+                  sortBy={filters.tableSortBy}
+                  sortOrder={filters.tableSortOrder}
+                  onToggleSort={(col) =>
+                    updateFilters((prev) => ({
+                      tableSortBy: col,
+                      tableSortOrder:
+                        prev.tableSortBy === col &&
+                        prev.tableSortOrder === "desc"
+                          ? "asc"
+                          : "desc",
+                      tablePage: 1,
+                    }))
+                  }
+                  onChangePage={(tablePage) =>
+                    updateFilters(() => ({ tablePage }))
+                  }
+                  onResetFilters={handleResetFilters}
+                />
+              ) : null}
+            </section>
+          </ScrollReveal>
         </>
       ) : null}
     </div>

@@ -16,25 +16,35 @@ interface JunctionDetailPanelProps {
   detail: JunctionDetailView;
   intervalMinutes: AggregationIntervalMinutes;
   onResetFilters: () => void;
+  mode?: "summary" | "charts" | "full";
 }
 
 export function JunctionDetailPanel({
   detail,
   intervalMinutes,
   onResetFilters,
+  mode = "full",
 }: JunctionDetailPanelProps) {
   const { junction, trendBuckets, vehicleDistribution, turningSummary } =
     detail;
+  const showSummary = mode === "full" || mode === "summary";
+  const showCharts = mode === "full" || mode === "charts";
 
   return (
-    <RevealSection key={junction.junctionId}>
+    <RevealSection key={`${junction.junctionId}-${mode}`}>
       <section
-        id="selected-junction-detail"
-        aria-labelledby="junction-detail-heading"
+        id={showSummary ? "selected-junction-detail" : undefined}
+        aria-labelledby={showSummary ? "junction-detail-heading" : undefined}
         className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
       >
-        {/* Selected Junction Header */}
-        <div className="flex flex-col gap-4 border-b border-[#E5E7EB] pb-4 lg:flex-row lg:items-center lg:justify-between">
+        {showSummary ? (
+          <>
+            {/* Selected Junction Header */}
+        <div
+          className={`flex flex-col gap-3 border-b border-[#E5E7EB] pb-4 ${
+            mode === "summary" ? "" : "lg:flex-row lg:items-center lg:justify-between"
+          }`}
+        >
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#FED7AA] bg-[#FFF0E5]">
               <MapPin className="h-5 w-5 text-[#C2410C]" aria-hidden="true" />
@@ -75,7 +85,11 @@ export function JunctionDetailPanel({
         </div>
 
         {/* Summary Metrics & Turning Snapshot Strip */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div
+          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+            mode === "summary" ? "" : "lg:grid-cols-4"
+          }`}
+        >
           <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3.5">
             <div className="text-xs font-medium text-[#64748B]">
               Total Observed Vehicles
@@ -142,28 +156,32 @@ export function JunctionDetailPanel({
               </div>
             </div>
           </div>
-        </div>
+          </div>
+          </>
+        ) : null}
 
         {/* Reused FE-02 Trend & Vehicle Distribution Charts Scoped to Selected Junction */}
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-8">
-            <TrafficVolumeChart
-              buckets={trendBuckets}
-              intervalMinutes={intervalMinutes}
-              selectedScopeLabel={junction.name}
-              totalReconciledVehicles={junction.observedVehicles}
-              onResetFilters={onResetFilters}
-            />
+        {showCharts ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            <div className="xl:col-span-8">
+              <TrafficVolumeChart
+                buckets={trendBuckets}
+                intervalMinutes={intervalMinutes}
+                selectedScopeLabel={junction.name}
+                totalReconciledVehicles={junction.observedVehicles}
+                onResetFilters={onResetFilters}
+              />
+            </div>
+            <div className="xl:col-span-4">
+              <VehicleDistributionChart
+                categories={vehicleDistribution}
+                totalVehicles={junction.observedVehicles}
+                observationPeriodLabel={junction.observationPeriodLabel}
+                onResetFilters={onResetFilters}
+              />
+            </div>
           </div>
-          <div className="xl:col-span-4">
-            <VehicleDistributionChart
-              categories={vehicleDistribution}
-              totalVehicles={junction.observedVehicles}
-              observationPeriodLabel={junction.observationPeriodLabel}
-              onResetFilters={onResetFilters}
-            />
-          </div>
-        </div>
+        ) : null}
       </section>
     </RevealSection>
   );

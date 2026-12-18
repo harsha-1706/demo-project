@@ -18,7 +18,15 @@ import { CongestionDistributionCard } from "@/components/junctions/CongestionDis
 import { JunctionComparisonChart } from "@/components/junctions/JunctionComparisonChart";
 import { JunctionDetailPanel } from "@/components/junctions/JunctionDetailPanel";
 import { JunctionRankingTable } from "@/components/junctions/JunctionRankingTable";
-import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import {
+  CorridorLeafletMap,
+  type MapJunctionNode,
+} from "@/components/maps/CorridorLeafletMap";
+import {
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "@/components/motion/MotionPrimitives";
 import {
   fetchAnalyticsOverview,
   fetchCongestionAnalytics,
@@ -320,8 +328,30 @@ export function JunctionMonitoringView() {
         }
       : null;
 
+  const junctionLookup = new Map(junctions.map((j) => [j.id, j]));
+  const mapNodes: MapJunctionNode[] = filteredRows.map((row) => {
+    const jDto = junctionLookup.get(row.junctionId);
+    return {
+      id: row.junctionId,
+      code: row.code,
+      name: row.name,
+      corridor: row.corridor,
+      latitude: jDto?.latitude ?? null,
+      longitude: jDto?.longitude ?? null,
+      primaryMetricLabel: "Vehicles",
+      primaryMetricValue: row.observedVehicles.toLocaleString("en-US"),
+      secondaryMetricLabel: "Congestion Index",
+      secondaryMetricValue:
+        row.averageCongestionIndex !== null
+          ? row.averageCongestionIndex.toFixed(2)
+          : "N/A",
+      congestionLevel: row.congestionLevel,
+      congestionIndex: row.averageCongestionIndex,
+    };
+  });
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {error ? (
         <AnalyticsErrorState
           title="Unable to refresh junction metrics"
@@ -420,36 +450,37 @@ export function JunctionMonitoringView() {
       </section>
 
       {/* Row 2 — Junction Monitoring KPI Cards */}
-      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StaggerItem>
+      <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 01"
             label="Monitored Junctions"
             value={String(filteredRows.length)}
-            unit={filteredRows.length === 1 ? "junction" : "junctions"}
-            context="Active synthetic intersections matching current filters."
-            badgeText="Live Backend"
+            unit={filteredRows.length === 1 ? "node" : "nodes"}
+            context="Active corridor intersections matching filters"
             tone="neutral"
             icon={
-              <MapPin className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+              <MapPin className="h-3.5 w-3.5 text-[#111827]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Total Observed Vehicles"
+            kpiCode="KPI 02"
+            label="Total Observed"
             value={filteredTotalVehicles.toLocaleString("en-US")}
             unit="vehicles"
-            context={`Aggregate simulated throughput (${observationPeriodRangeIst}).`}
-            badgeText="Simulated"
+            context={`Corridor throughput (${observationPeriodRangeIst})`}
             tone="brand"
-            icon={<Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />}
+            icon={<Car className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />}
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Highest-Volume Junction"
+            kpiCode="KPI 03"
+            label="Highest-Volume Node"
             value={
               highestVolumeJunction
                 ? highestVolumeJunction.observedVehicles.toLocaleString("en-US")
@@ -459,31 +490,31 @@ export function JunctionMonitoringView() {
             context={
               highestVolumeJunction
                 ? `${highestVolumeJunction.name} (${highestVolumeJunction.code})`
-                : "No junction selected in filtered scope."
+                : "No junction selected"
             }
-            badgeText="Peak Volume"
             tone="brand"
             icon={
-              <Award className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+              <Award className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="High-Congestion Junctions"
+            kpiCode="KPI 04"
+            label="High Congestion"
             value={String(highCongestionCount)}
             unit={highCongestionCount === 1 ? "junction" : "junctions"}
+            isAlert={highCongestionCount > 0}
             context={
               unclassifiedCount > 0
-                ? `${unclassifiedCount} unclassified in scope.`
-                : "Classified via database congestion index thresholds."
+                ? `${unclassifiedCount} unclassified in scope`
+                : "Classified by backend congestion index"
             }
-            badgeText="Congestion"
             tone="high"
             icon={
               <AlertTriangle
-                className="h-4 w-4 text-[#DC2626]"
+                className="h-3.5 w-3.5 text-[#DC2626]"
                 aria-hidden="true"
               />
             }
@@ -491,65 +522,111 @@ export function JunctionMonitoringView() {
         </StaggerItem>
       </StaggerGroup>
 
-      {/* Row 3 — Comparison Bar Chart & Congestion Distribution */}
+      {/* Row 3 — Geographic Junction Explorer (Map + Selected Inspector) */}
       <section
-        aria-label="Junction comparison and congestion summary"
+        aria-label="Geographic junction explorer and active inspector"
         className="grid grid-cols-1 gap-4 xl:grid-cols-12"
       >
-        <div className="xl:col-span-8">
-          <JunctionComparisonChart
-            rows={filteredRows}
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:p-5 xl:col-span-7">
+          <div className="mb-3">
+            <h2 className="text-base font-bold tracking-tight text-[#111827]">
+              Geographic Junction Explorer
+            </h2>
+            <p className="mt-0.5 text-xs text-[#64748B]">
+              Click any Bengaluru corridor marker to inspect congestion, volume trends, and vehicle split.
+            </p>
+          </div>
+          <CorridorLeafletMap
+            nodes={mapNodes}
             selectedJunctionId={selectedDetail?.junction.junctionId ?? null}
-            observationPeriodLabel={observationPeriodRangeIst}
             onSelectJunction={handleSelectJunction}
-            onResetFilters={handleResetFilters}
+            heightClass="h-[360px]"
           />
         </div>
-        <div className="xl:col-span-4">
-          <CongestionDistributionCard
-            items={congestionDistribution}
-            totalJunctions={filteredRows.length}
-            observationPeriodLabel={observationPeriodRangeIst}
-          />
+
+        <div className="xl:col-span-5">
+          {selectedDetail ? (
+            <JunctionDetailPanel
+              detail={selectedDetail}
+              intervalMinutes={filters.intervalMinutes}
+              onResetFilters={handleResetFilters}
+              mode="summary"
+            />
+          ) : (
+            <AnalyticsEmptyState
+              title="No junction selected"
+              description="Select an active corridor junction on the map or reset search filters."
+              onResetFilters={handleResetFilters}
+            />
+          )}
         </div>
       </section>
 
-      {/* Row 4 — Interactive Junction Ranking Table */}
-      <JunctionRankingTable
-        rows={filteredRows}
-        selectedJunctionId={selectedDetail?.junction.junctionId ?? null}
-        searchQuery={filters.searchQuery}
-        congestionFilter={filters.congestionFilter}
-        sortBy={filters.sortBy}
-        sortOrder={filters.sortOrder}
-        onChangeSearch={(searchQuery) =>
-          setFilters((prev) => ({ ...prev, searchQuery }))
-        }
-        onChangeCongestionFilter={(congestionFilter) =>
-          setFilters((prev) => ({ ...prev, congestionFilter }))
-        }
-        onToggleSort={(column) =>
-          setFilters((prev) => ({
-            ...prev,
-            sortBy: column,
-            sortOrder:
-              prev.sortBy === column && prev.sortOrder === "desc"
-                ? "asc"
-                : "desc",
-          }))
-        }
-        onSelectJunction={handleSelectJunction}
-        onResetFilters={handleResetFilters}
-      />
-
-      {/* Row 5 — Selected Junction Detail Panel */}
       {selectedDetail ? (
-        <JunctionDetailPanel
-          detail={selectedDetail}
-          intervalMinutes={filters.intervalMinutes}
+        <ScrollReveal>
+          <JunctionDetailPanel
+            detail={selectedDetail}
+            intervalMinutes={filters.intervalMinutes}
+            onResetFilters={handleResetFilters}
+            mode="charts"
+          />
+        </ScrollReveal>
+      ) : null}
+
+      {/* Row 4 — Volume Comparison & Compact Severity Distribution */}
+      <ScrollReveal>
+        <section
+          aria-label="Junction comparison and severity summary"
+          className="grid grid-cols-1 gap-4 xl:grid-cols-12"
+        >
+          <div className="xl:col-span-8">
+            <JunctionComparisonChart
+              rows={filteredRows}
+              selectedJunctionId={selectedDetail?.junction.junctionId ?? null}
+              observationPeriodLabel={observationPeriodRangeIst}
+              onSelectJunction={handleSelectJunction}
+              onResetFilters={handleResetFilters}
+            />
+          </div>
+          <div className="xl:col-span-4">
+            <CongestionDistributionCard
+              items={congestionDistribution}
+              totalJunctions={filteredRows.length}
+              observationPeriodLabel={observationPeriodRangeIst}
+            />
+          </div>
+        </section>
+      </ScrollReveal>
+
+      {/* Row 5 — Interactive Junction Ranking Table */}
+      <ScrollReveal delay={0.07}>
+        <JunctionRankingTable
+          rows={filteredRows}
+          selectedJunctionId={selectedDetail?.junction.junctionId ?? null}
+          searchQuery={filters.searchQuery}
+          congestionFilter={filters.congestionFilter}
+          sortBy={filters.sortBy}
+          sortOrder={filters.sortOrder}
+          onChangeSearch={(searchQuery) =>
+            setFilters((prev) => ({ ...prev, searchQuery }))
+          }
+          onChangeCongestionFilter={(congestionFilter) =>
+            setFilters((prev) => ({ ...prev, congestionFilter }))
+          }
+          onToggleSort={(column) =>
+            setFilters((prev) => ({
+              ...prev,
+              sortBy: column,
+              sortOrder:
+                prev.sortBy === column && prev.sortOrder === "desc"
+                  ? "asc"
+                  : "desc",
+            }))
+          }
+          onSelectJunction={handleSelectJunction}
           onResetFilters={handleResetFilters}
         />
-      ) : null}
+      </ScrollReveal>
     </div>
   );
 }

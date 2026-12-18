@@ -28,7 +28,15 @@ import {
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
 import { KpiCard } from "@/components/dashboard/KpiCard";
-import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import {
+  CorridorLeafletMap,
+  type MapJunctionNode,
+} from "@/components/maps/CorridorLeafletMap";
+import {
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "@/components/motion/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import { PulseButton } from "@/components/ui/PulseButton";
@@ -352,6 +360,40 @@ export function ForecastingView() {
   const evalMetrics = comparison.evaluation;
   const activeInspect = inspectedForecast ?? forecasts[0] ?? null;
 
+  const latestForecastByJunction = new Map<string, ForecastRecordDto>();
+  for (const f of forecasts) {
+    const existing = latestForecastByJunction.get(f.junctionId);
+    if (
+      !existing ||
+      Date.parse(f.forecastGeneratedAt) > Date.parse(existing.forecastGeneratedAt)
+    ) {
+      latestForecastByJunction.set(f.junctionId, f);
+    }
+  }
+  const forecastMapNodes: MapJunctionNode[] = junctions.map((j) => {
+    const fc = latestForecastByJunction.get(j.id);
+    return {
+      id: j.id,
+      code: j.code,
+      name: j.name,
+      corridor: j.corridor ?? "Demo Corridor",
+      latitude: j.latitude,
+      longitude: j.longitude,
+      primaryMetricLabel: "Predicted",
+      primaryMetricValue: fc
+        ? `${fc.predictedVehicleCount.toLocaleString("en-US")} veh`
+        : "Pending",
+      secondaryMetricLabel: "Confidence",
+      secondaryMetricValue:
+        fc && fc.confidenceScore !== null
+          ? `${Math.round(fc.confidenceScore * 100)}%`
+          : "N/A",
+      congestionLevel: fc?.predictedCongestionLevel ?? null,
+      congestionIndex: fc?.predictedCongestionIndex ?? null,
+      isPredicted: true,
+    };
+  });
+
   const backtestSuggestion = (() => {
     if (!overview.datasetRange.start || !overview.datasetRange.end) return "";
     const s = Date.parse(overview.datasetRange.start);
@@ -608,55 +650,52 @@ export function ForecastingView() {
       </section>
 
       {/* Evaluation Metrics KPIs */}
-      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StaggerItem>
+      <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Stored Forecast Intervals"
+            kpiCode="KPI 01"
+            label="Stored Forecasts"
             value={String(forecasts.length)}
             unit="rows"
             context={
               selectedJunctionId === "all"
-                ? "Across active demo junctions."
-                : "Filtered to selected junction."
+                ? "Across active demo junctions"
+                : "Filtered to selected junction"
             }
-            badgeText="Predicted"
             tone="forecast"
             icon={
               <TrendingUp
-                className="h-4 w-4 text-[#7C3AED]"
+                className="h-3.5 w-3.5 text-[#7C3AED]"
                 aria-hidden="true"
               />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Matched Backtest Pairs"
+            kpiCode="KPI 02"
+            label="Matched Backtests"
             value={String(evalMetrics.matchedCount)}
             unit={evalMetrics.status === "evaluated" ? "evaluated" : "pending"}
             context={
               evalMetrics.note ??
-              "Matched predicted windows against stored observations."
-            }
-            badgeText={
-              evalMetrics.status === "evaluated"
-                ? "Evaluated"
-                : "Insufficient Data"
+              "Matched predicted windows against stored observations"
             }
             tone="neutral"
             icon={
               <CheckCircle2
-                className="h-4 w-4 text-[#111827]"
+                className="h-3.5 w-3.5 text-[#111827]"
                 aria-hidden="true"
               />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Vehicle Count MAE"
+            kpiCode="KPI 03"
+            label="Vehicle MAE"
             value={
               evalMetrics.vehicleMetrics.mae !== null
                 ? evalMetrics.vehicleMetrics.mae.toFixed(1)
@@ -666,19 +705,19 @@ export function ForecastingView() {
             context={
               evalMetrics.vehicleMetrics.rmse !== null
                 ? `RMSE: ${evalMetrics.vehicleMetrics.rmse.toFixed(1)} vehicles`
-                : "Run backtest window matching observations for MAE/RMSE."
+                : "Run backtest window matching observations"
             }
-            badgeText="Accuracy"
             tone="brand"
             icon={
-              <Sparkles className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+              <Sparkles className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Mean Abs Percentage Error"
+            kpiCode="KPI 04"
+            label="Mean Abs % Error"
             value={
               evalMetrics.vehicleMetrics.mape !== null
                 ? `${evalMetrics.vehicleMetrics.mape.toFixed(2)}%`
@@ -689,12 +728,11 @@ export function ForecastingView() {
                 ? `PCU MAE ${evalMetrics.pcuMetrics.mae.toFixed(1)}`
                 : ""
             }
-            context="Zero-safe MAPE evaluated only on intervals with overlapping observations."
-            badgeText="MAPE"
+            context="Evaluated only on overlapping observation intervals"
             tone="forecast"
             icon={
               <TrendingUp
-                className="h-4 w-4 text-[#7C3AED]"
+                className="h-3.5 w-3.5 text-[#7C3AED]"
                 aria-hidden="true"
               />
             }
@@ -721,49 +759,89 @@ export function ForecastingView() {
         </section>
       ) : null}
 
-      {/* Observed vs Predicted Chart */}
-      <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-base font-semibold tracking-tight text-[#111827]">
-              Simulated Observations vs. Predicted Traffic Volume
-            </h3>
-            <p className="mt-1 text-xs text-[#64748B]">
-              Solid orange shows recent simulated observations; dashed violet
-              shows statistical predictions with shaded confidence bounds for the
-              latest forecast batch
-            </p>
+      {/* Primary Predictive Stage: Forecast Hotspot Map + Observed vs Predicted Timeline */}
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs xl:col-span-5">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-semibold tracking-tight text-[#111827]">
+                Forecast Congestion Hotspots
+              </h3>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Predicted junction conditions from stored statistical forecast records.
+              </p>
+            </div>
+            {selectedJunctionId !== "all" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setTablePage(1);
+                  setSelectedJunctionId("all");
+                }}
+                className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#111827] hover:border-[#7C3AED] hover:text-[#6D28D9]"
+              >
+                All Nodes
+              </button>
+            ) : null}
           </div>
-          <Badge tone="forecast">Predicted + Confidence Band</Badge>
+
+          <CorridorLeafletMap
+            nodes={forecastMapNodes}
+            selectedJunctionId={
+              selectedJunctionId !== "all" ? selectedJunctionId : null
+            }
+            onSelectJunction={(jId) => {
+              setTablePage(1);
+              setSelectedJunctionId((prev) => (prev === jId ? "all" : jId));
+            }}
+            heightClass="h-[300px]"
+            modeLabel="Predicted Hotspot Map (Sim Basis)"
+          />
         </div>
 
-        <div className="mt-4">
-          {combinedChartData.length === 0 ? (
-            <AnalyticsEmptyState
-              title="No observations or forecasts available"
-              description="Generate a simulation or forecast batch to inspect timelines."
-            />
-          ) : !isClient ? (
-            <AnalyticsLoadingState heightClass="h-[300px]" />
-          ) : (
-            <div className="h-[300px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={combinedChartData}
-                  margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                  <XAxis
-                    dataKey="labelIst"
-                    tick={{ fontSize: 11, fill: "#64748B" }}
-                    minTickGap={22}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: "#64748B" }}
-                    tickFormatter={(v: number) => v.toLocaleString("en-US")}
-                  />
-                  <Tooltip
-                    content={({ active, payload }) => {
+        <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs xl:col-span-7">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-base font-semibold tracking-tight text-[#111827]">
+                Simulated Observations vs. Predicted Traffic Volume
+              </h3>
+              <p className="mt-1 text-xs text-[#64748B]">
+                Solid orange shows recent simulated observations; dashed violet
+                shows statistical predictions with shaded confidence bounds for the
+                latest forecast batch.
+              </p>
+            </div>
+            <Badge tone="forecast">Predicted + Confidence Band</Badge>
+          </div>
+
+          <div className="mt-4">
+            {combinedChartData.length === 0 ? (
+              <AnalyticsEmptyState
+                title="No observations or forecasts available"
+                description="Generate a simulation or forecast batch to inspect timelines."
+              />
+            ) : !isClient ? (
+              <AnalyticsLoadingState heightClass="h-[300px]" />
+            ) : (
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={combinedChartData}
+                    margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+                    <XAxis
+                      dataKey="labelIst"
+                      tick={{ fontSize: 11, fill: "#64748B" }}
+                      minTickGap={22}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11, fill: "#64748B" }}
+                      tickFormatter={(v: number) => v.toLocaleString("en-US")}
+                    />
+                    <Tooltip
+                      wrapperStyle={{ zIndex: 50, outline: "none" }}
+                      content={({ active, payload }) => {
                       if (!active || !payload || payload.length === 0) {
                         return null;
                       }
@@ -847,15 +925,17 @@ export function ForecastingView() {
                     dot={{ r: 3, fill: "#7C3AED" }}
                     connectNulls={false}
                   />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
       {/* Forecast Table + Single Forecast Breakdown */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <ScrollReveal>
+        <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs xl:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1074,6 +1154,7 @@ export function ForecastingView() {
           )}
         </div>
       </section>
+      </ScrollReveal>
     </div>
   );
 }

@@ -15,7 +15,12 @@ import {
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
 import { KpiCard } from "@/components/dashboard/KpiCard";
-import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import {
+  RevealSection,
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "@/components/motion/MotionPrimitives";
 import { JunctionMovementDiagram } from "@/components/turning/JunctionMovementDiagram";
 import { JunctionTurningComparisonChart } from "@/components/turning/JunctionTurningComparisonChart";
 import { TurningDistributionChart } from "@/components/turning/TurningDistributionChart";
@@ -309,22 +314,22 @@ export function TurningPatternsView() {
       </section>
 
       {/* Row 2 — Turning Movement KPI Cards */}
-      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StaggerItem>
+      <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Total Classified Movements"
+            kpiCode="KPI 01"
+            label="Classified Movements"
             value={totalClassifiedMovements.toLocaleString("en-US")}
             unit="movements"
-            context={`Scope: ${selectedJunctionLabel} (${observationPeriodRangeIst}).`}
-            badgeText="Live Backend"
+            context={`${selectedJunctionLabel} · ${observationPeriodRangeIst}`}
             tone="neutral"
             icon={
-              <GitFork className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+              <GitFork className="h-3.5 w-3.5 text-[#111827]" aria-hidden="true" />
             }
             footer={
-              <div className="flex items-center justify-between text-xs text-[#64748B]">
+              <div className="flex items-center justify-between text-[11px] text-[#64748B]">
                 <span>Unclassified vehicles</span>
-                <span className="font-mono font-medium text-[#111827] tabular-nums">
+                <span className="font-mono font-semibold text-[#111827] tabular-nums">
                   {unclassifiedVehicles.toLocaleString("en-US")}
                 </span>
               </div>
@@ -332,48 +337,48 @@ export function TurningPatternsView() {
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 02"
             label="Left Turns"
             value={turning.totals.left.count.toLocaleString("en-US")}
             unit={`${turning.totals.left.percentageShare.toFixed(1)}%`}
-            context="Share of classified directional movements turning left."
-            badgeText="Directional"
+            context="Share turning left across active scope"
             tone="neutral"
             icon={
               <ArrowLeft
-                className="h-4 w-4 text-[#0284C7]"
+                className="h-3.5 w-3.5 text-[#0284C7]"
                 aria-hidden="true"
               />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 03"
             label="Straight Movements"
             value={turning.totals.straight.count.toLocaleString("en-US")}
             unit={`${turning.totals.straight.percentageShare.toFixed(1)}%`}
-            context="Share of classified movements proceeding straight through."
-            badgeText="Primary Flow"
+            context="Primary straight-through corridor share"
             tone="brand"
             icon={
-              <ArrowUp className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+              <ArrowUp className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 04"
             label="Right Turns"
             value={turning.totals.right.count.toLocaleString("en-US")}
             unit={`${turning.totals.right.percentageShare.toFixed(1)}%`}
-            context="Share of classified directional movements turning right."
-            badgeText="Directional"
+            context="Share turning right across active scope"
             tone="forecast"
             icon={
               <ArrowRight
-                className="h-4 w-4 text-[#7C3AED]"
+                className="h-3.5 w-3.5 text-[#7C3AED]"
                 aria-hidden="true"
               />
             }
@@ -381,46 +386,52 @@ export function TurningPatternsView() {
         </StaggerItem>
       </StaggerGroup>
 
-      {/* Row 3 — Interactive SVG Movement Diagram & Turning Distribution Chart */}
-      <section
-        aria-label="Junction movement visualization and distribution"
-        className="grid grid-cols-1 gap-4 xl:grid-cols-12"
-      >
-        <div className="xl:col-span-8">
-          <JunctionMovementDiagram
-            directions={directions}
-            totalClassifiedMovements={totalClassifiedMovements}
-            selectedScopeLabel={selectedJunctionLabel}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-        <div className="xl:col-span-4">
-          <TurningDistributionChart
-            directions={directions}
-            totalClassifiedMovements={totalClassifiedMovements}
-            observationPeriodLabel={observationPeriodRangeIst}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-      </section>
+      {/* Row 3 — Interactive SVG Movement Diagram & Proportional Movement Bars */}
+      <RevealSection>
+        <section
+          aria-label="Junction movement visualization and distribution"
+          className="grid grid-cols-1 gap-4 xl:grid-cols-12"
+        >
+          <div className="xl:col-span-8">
+            <JunctionMovementDiagram
+              directions={directions}
+              totalClassifiedMovements={totalClassifiedMovements}
+              selectedScopeLabel={selectedJunctionLabel}
+              onResetFilters={handleResetFilters}
+            />
+          </div>
+          <div className="xl:col-span-4">
+            <TurningDistributionChart
+              directions={directions}
+              totalClassifiedMovements={totalClassifiedMovements}
+              observationPeriodLabel={observationPeriodRangeIst}
+              onResetFilters={handleResetFilters}
+            />
+          </div>
+        </section>
+      </RevealSection>
 
       {/* Row 4 — Turning Direction by Junction Comparison */}
-      <JunctionTurningComparisonChart
-        rows={byJunction}
-        onResetFilters={handleResetFilters}
-      />
+      <ScrollReveal>
+        <JunctionTurningComparisonChart
+          rows={byJunction}
+          onResetFilters={handleResetFilters}
+        />
+      </ScrollReveal>
 
       {/* Row 5 — Detailed Turning Movement Table */}
-      <TurningMovementTable
-        rows={byJunction}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        onToggleSort={(col) => {
-          setSortOrder(sortBy === col && sortOrder === "desc" ? "asc" : "desc");
-          setSortBy(col);
-        }}
-        onResetFilters={handleResetFilters}
-      />
+      <ScrollReveal delay={0.06}>
+        <TurningMovementTable
+          rows={byJunction}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onToggleSort={(col) => {
+            setSortOrder(sortBy === col && sortOrder === "desc" ? "asc" : "desc");
+            setSortBy(col);
+          }}
+          onResetFilters={handleResetFilters}
+        />
+      </ScrollReveal>
     </div>
   );
 }

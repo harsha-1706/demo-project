@@ -169,6 +169,7 @@ export function JunctionTrendComparisonChart({
                     tickFormatter={(v: number) => v.toLocaleString("en-US")}
                   />
                   <Tooltip
+                    wrapperStyle={{ zIndex: 50, outline: "none" }}
                     formatter={(val) =>
                       val === null || val === undefined
                         ? "Missing"
@@ -179,9 +180,12 @@ export function JunctionTrendComparisonChart({
                         ?.fullLabelIst ?? ""
                     }
                     contentStyle={{
-                      borderRadius: "8px",
+                      backgroundColor: "#FFFFFF",
+                      borderRadius: "10px",
                       borderColor: "#E5E7EB",
+                      color: "#111827",
                       fontSize: "12px",
+                      opacity: 1,
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: "12px" }} />

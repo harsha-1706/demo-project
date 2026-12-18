@@ -8,7 +8,11 @@ export default function DashboardOverviewPage() {
   });
 
   return (
-    <AppShell activeNavId="overview" provenance={provenance}>
+    <AppShell
+      activeNavId="overview"
+      provenance={provenance}
+      hidePageHeading
+    >
       <OverviewDashboard />
     </AppShell>
   );

@@ -11,7 +11,7 @@ export default function JunctionsPage() {
     <AppShell
       activeNavId="junction-monitoring"
       provenance={provenance}
-      breadcrumbLabel="Junction Monitoring"
+      breadcrumbLabel="Junctions"
       pageTitle="Junction Monitoring"
       pageDescription="Monitor and compare simulated traffic observations across active demo junctions via Express REST APIs."
     >

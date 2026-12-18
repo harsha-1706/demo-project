@@ -16,7 +16,7 @@ import type { ComponentType } from "react";
 import { BrandLogo, BrandWordmark } from "@/components/brand/BrandLogo";
 import { PulseIconButton } from "@/components/ui/PulseButton";
 import {
-  NAVIGATION_ITEMS,
+  NAVIGATION_GROUPS,
   type NavItemConfig,
   type NavItemId,
 } from "@/lib/design-tokens";
@@ -183,23 +183,34 @@ export function Sidebar({
       <nav
         aria-label="Platform modules"
         className={`flex-1 overflow-y-auto py-4 ${
-          isCollapsed ? "space-y-1.5 px-2" : "space-y-1 px-3"
+          isCollapsed ? "space-y-3 px-2" : "space-y-4 px-3"
         }`}
       >
-        {!isCollapsed ? (
-          <div className="px-3 pb-2 text-xs font-medium text-[#94A3B8]">
-            Mobility Modules
-          </div>
-        ) : null}
+        {NAVIGATION_GROUPS.map((group, groupIndex) => (
+          <div key={group.id} className="space-y-1">
+            {!isCollapsed ? (
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#94A3B8]">
+                {group.label}
+              </div>
+            ) : groupIndex > 0 ? (
+              <div
+                aria-hidden="true"
+                className="mx-2 border-t border-[#2E2E2E] pt-1"
+              />
+            ) : null}
 
-        {NAVIGATION_ITEMS.map((item) => (
-          <NavItemRow
-            key={item.id}
-            item={item}
-            isActive={item.id === activeNavId}
-            collapsed={isCollapsed}
-            onNavigate={isDrawer ? onCloseDrawer : undefined}
-          />
+            <div className="space-y-1">
+              {group.items.map((item) => (
+                <NavItemRow
+                  key={item.id}
+                  item={item}
+                  isActive={item.id === activeNavId}
+                  collapsed={isCollapsed}
+                  onNavigate={isDrawer ? onCloseDrawer : undefined}
+                />
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 
