@@ -35,6 +35,9 @@ import { Badge } from "@/components/ui/Badge";
 import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import { PulseButton } from "@/components/ui/PulseButton";
 import {
+  buildAiPredictRequest,
+} from "@/lib/ai-predictor-helpers";
+import {
   explainAiPrediction,
   fetchAiModelEvaluation,
   fetchJunctionAiPredictions,
@@ -185,8 +188,6 @@ export function AiTrafficPredictorPanel({
 
   const resolvedScenarioId =
     scenarios.find((s) => s.isDefault)?.id || scenarios[0]?.id || "";
-  const resolvedStartTimestamp =
-    startTimestamp || overview.datasetRange.end || "";
 
   const backtestMidpoint = useMemo(() => {
     if (!overview.datasetRange.start || !overview.datasetRange.end) return "";
@@ -200,28 +201,31 @@ export function AiTrafficPredictorPanel({
 
   const handleRunPrediction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resolvedJunctionId) return;
+    const requestBuild = buildAiPredictRequest({
+      junctionId: resolvedJunctionId,
+      scenarioId: resolvedScenarioId,
+      startTimestampInput: startTimestamp,
+      horizonMinutes,
+      persist: persistOnRun,
+      includeExplanation: true,
+    });
+    if (!requestBuild.ok) {
+      setAiError(requestBuild.error);
+      setPredictionResult(null);
+      return;
+    }
+
     setAiError(null);
     // Clear previous predictions so stale results never linger if a stale-data error occurs
     setPredictionResult(null);
     setIsPredicting(true);
     try {
       const [predRes, trendRes] = await Promise.all([
-        predictTrafficWithAi({
-          junctionId: resolvedJunctionId,
-          ...(resolvedScenarioId ? { scenarioId: resolvedScenarioId } : {}),
-          ...(resolvedStartTimestamp.trim()
-            ? { startTimestamp: resolvedStartTimestamp.trim() }
-            : {}),
-          horizonMinutes,
-          intervalMinutes: 15,
-          persist: persistOnRun,
-          includeExplanation: true,
-        }),
+        predictTrafficWithAi(requestBuild.payload),
         fetchTrafficTrends({
           junctionId: resolvedJunctionId,
           intervalMinutes: 15,
-          limit: 96,
+          limit: 500,
         }),
       ]);
       setPredictionResult(predRes.data);
@@ -413,6 +417,7 @@ export function AiTrafficPredictorPanel({
               value={resolvedJunctionId}
               onChange={(e) => {
                 setLocalJunctionId(e.target.value);
+                setAiError(null);
                 setStoredPredictions(null);
                 setStoredError(null);
               }}
@@ -455,17 +460,27 @@ export function AiTrafficPredictorPanel({
               htmlFor="ai-origin-input"
               className="text-xs font-semibold text-[#111827]"
             >
-              Prediction Origin (UTC ISO)
+              Prediction Origin (UTC ISO &middot; Optional)
             </label>
             <div className="mt-1 flex gap-1.5">
               <input
                 id="ai-origin-input"
                 type="text"
-                value={resolvedStartTimestamp}
+                value={startTimestamp}
                 onChange={(e) => setStartTimestamp(e.target.value)}
-                placeholder="2026-12-18T00:00:00.000Z"
+                placeholder="Auto (latest junction observation)"
                 className="h-9 min-w-0 flex-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-mono text-xs text-[#111827]"
               />
+              {startTimestamp.trim().length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setStartTimestamp("")}
+                  title="Clear override to use each junction's latest observation automatically"
+                  className="shrink-0 rounded-lg border border-[#E5E7EB] bg-white px-2 text-xs font-medium text-[#475569] hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                >
+                  Auto
+                </button>
+              ) : null}
               {backtestMidpoint ? (
                 <button
                   type="button"

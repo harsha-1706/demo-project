@@ -634,4 +634,73 @@ describe('AI Predictor REST APIs', () => {
       (err) => err.statusCode === 500 && err.code === 'UNSUPPORTED_ML_MODEL_KIND',
     );
   });
+
+  it('resolves junction-specific latest timestamps when startTimestamp is omitted across skewed windows and preserves STALE_HISTORICAL_DATA guard', async () => {
+    const baseUrl = await startServerWithMock(
+      createAiMockClient({
+        historicalByJunction: {
+          [JUNCTION_ID_1]: buildHistoricalObs(
+            JUNCTION_ID_1,
+            [300, 320, 340, 360],
+            '2026-12-17T12:00:00.000Z',
+          ),
+          [JUNCTION_ID_2]: buildHistoricalObs(
+            JUNCTION_ID_2,
+            [280, 295, 310, 325],
+            '2026-12-17T13:00:00.000Z',
+          ),
+        },
+      }),
+    );
+
+    // Earlier junction resolves its own 12:00Z latest origin automatically when startTimestamp is omitted
+    const j1Res = await fetch(`${baseUrl}/api/v1/ai/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ junctionId: JUNCTION_ID_1, horizonMinutes: 60, persist: false }),
+    });
+    const j1Body = await j1Res.json();
+    assert.equal(j1Res.status, 200);
+    assert.equal(j1Body.data.predictionOrigin, '2026-12-17T12:00:00.000Z');
+    assert.equal(j1Body.data.predictions[0].timestamp, '2026-12-17T12:00:00.000Z');
+
+    // Later junction resolves its own 13:00Z latest origin automatically when startTimestamp is omitted
+    const j2Res = await fetch(`${baseUrl}/api/v1/ai/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ junctionId: JUNCTION_ID_2, horizonMinutes: 60, persist: false }),
+    });
+    const j2Body = await j2Res.json();
+    assert.equal(j2Res.status, 200);
+    assert.equal(j2Body.data.predictionOrigin, '2026-12-17T13:00:00.000Z');
+    assert.equal(j2Body.data.predictions[0].timestamp, '2026-12-17T13:00:00.000Z');
+
+    // Explicit valid earlier historical origin remains allowed
+    const explicitValidRes = await fetch(`${baseUrl}/api/v1/ai/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        junctionId: JUNCTION_ID_1,
+        horizonMinutes: 30,
+        startTimestamp: '2026-12-17T11:30:00.000Z',
+        persist: false,
+      }),
+    });
+    assert.equal(explicitValidRes.status, 200);
+
+    // Passing global 13:00Z explicitly to the 12:00Z junction still triggers 400 STALE_HISTORICAL_DATA
+    const staleOverrideRes = await fetch(`${baseUrl}/api/v1/ai/predict`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        junctionId: JUNCTION_ID_1,
+        horizonMinutes: 60,
+        startTimestamp: '2026-12-17T13:00:00.000Z',
+        persist: false,
+      }),
+    });
+    const staleOverrideBody = await staleOverrideRes.json();
+    assert.equal(staleOverrideRes.status, 400);
+    assert.equal(staleOverrideBody.error.code, 'STALE_HISTORICAL_DATA');
+  });
 });
