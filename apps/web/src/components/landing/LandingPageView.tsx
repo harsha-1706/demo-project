@@ -384,7 +384,7 @@ export function LandingPageView() {
         ) : null}
       </header>
 
-      <main>
+      <main id="main-content" tabIndex={-1} className="focus:outline-none">
         {/* Hero Section */}
         <section className="relative overflow-hidden border-b border-[#2E2E2E] bg-[#171717] text-white">
           {/* Subtle architectural grid lines */}
@@ -399,8 +399,8 @@ export function LandingPageView() {
                 <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-[#2E2E2E] bg-[#222222] px-3 py-1 text-xs font-medium text-[#E2E8F0]">
                   <span className="h-2 w-2 rounded-full bg-[#FF6B00]" />
                   <span>TrafficPulse &middot; Mobility Tech Demo</span>
-                  <span className="text-[#64748B]">|</span>
-                  <span className="text-[#94A3B8]">
+                  <span className="text-[#94A3B8]">|</span>
+                  <span className="text-[#CBD5E1]">
                     Team TRINETRA-X &middot; YUGMORA &apos;26
                   </span>
                 </div>
@@ -903,20 +903,20 @@ export function LandingPageView() {
                   subtitle="Urban Mobility Analytics & Forecasting"
                 />
               </div>
-              <p className="mt-3 max-w-sm text-xs leading-relaxed text-[#94A3B8]">
+              <p className="mt-3 max-w-sm text-xs leading-relaxed text-[#CBD5E1]">
                 Independent Mobility Tech demo inspired by the Bengaluru
                 Mobility Challenge 2024. Built with simulated traffic observations
                 and transparent statistical forecasting.
               </p>
               <div className="mt-4 inline-flex items-center gap-2 rounded-md border border-[#2E2E2E] bg-[#222222] px-3 py-1.5 text-xs font-medium text-white">
                 <span>Team TRINETRA-X</span>
-                <span className="text-[#64748B]">&middot;</span>
+                <span className="text-[#94A3B8]">&middot;</span>
                 <span className="text-[#FF6B00]">YUGMORA 2026</span>
               </div>
             </div>
 
             <div className="md:col-span-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#CBD5E1]">
                 Overview Sections
               </h3>
               <ul className="mt-3 space-y-2 text-xs">
@@ -944,7 +944,7 @@ export function LandingPageView() {
             </div>
 
             <div className="md:col-span-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#CBD5E1]">
                 Dashboard Modules
               </h3>
               <ul className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -982,7 +982,7 @@ export function LandingPageView() {
             </div>
           </div>
 
-          <div className="mt-8 flex flex-col justify-between gap-2 border-t border-[#2E2E2E] pt-6 text-xs text-[#64748B] sm:flex-row sm:items-center">
+          <div className="mt-8 flex flex-col justify-between gap-2 border-t border-[#2E2E2E] pt-6 text-xs text-[#94A3B8] sm:flex-row sm:items-center">
             <span>TrafficPulse Mobility Analytics Demo &middot; Simulated Dataset</span>
             <span>Team TRINETRA-X &middot; YUGMORA 2026</span>
           </div>

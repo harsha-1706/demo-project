@@ -140,7 +140,10 @@ export function PeakHourAnalysisChart({
                     width={54}
                     tickFormatter={(v: number) => v.toLocaleString("en-US")}
                   />
-                  <Tooltip content={<PeakHourTooltip />} />
+                  <Tooltip
+                    wrapperStyle={{ zIndex: 50, outline: "none" }}
+                    content={<PeakHourTooltip />}
+                  />
                   <Bar
                     dataKey={metricKey}
                     name={

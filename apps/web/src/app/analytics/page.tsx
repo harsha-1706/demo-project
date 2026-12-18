@@ -11,7 +11,7 @@ export default function HistoricalAnalyticsPage() {
     <AppShell
       activeNavId="traffic-analytics"
       provenance={provenance}
-      breadcrumbLabel="Traffic Analytics"
+      breadcrumbLabel="Historical Analytics"
       pageTitle="Historical Traffic Analytics"
       pageDescription="Analyze multi-day simulated traffic trends, peak-hour demand, 7-category fleet composition, and congestion history via Express REST APIs."
     >

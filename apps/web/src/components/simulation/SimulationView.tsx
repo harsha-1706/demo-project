@@ -31,7 +31,15 @@ import {
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
 import { KpiCard } from "@/components/dashboard/KpiCard";
-import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import {
+  CorridorLeafletMap,
+  type MapJunctionNode,
+} from "@/components/maps/CorridorLeafletMap";
+import {
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "@/components/motion/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import { PulseButton } from "@/components/ui/PulseButton";
@@ -272,66 +280,137 @@ export function SimulationView() {
       </section>
 
       {/* Live Database Overview Snapshot */}
-      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StaggerItem>
+      <StaggerGroup className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 01"
             label="Active Scenarios"
             value={String(scenarios.length)}
             unit="configured"
-            context="Loaded from simulation_scenarios table."
-            badgeText="Database"
+            context="Loaded from simulation_scenarios table"
             tone="neutral"
             icon={
-              <Database className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+              <Database className="h-3.5 w-3.5 text-[#111827]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 02"
             label="Stored Observations"
             value={overview.totalObservations.toLocaleString("en-US")}
             unit="records"
-            context={`Range: ${formatIstRange(
+            context={`${formatIstRange(
               overview.datasetRange.start,
               overview.datasetRange.end
             )}`}
-            badgeText="Simulated"
             tone="brand"
             icon={
-              <BarChart2 className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+              <BarChart2 className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
             }
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
+            kpiCode="KPI 03"
             label="Total Vehicles Stored"
             value={overview.totalVehicles.toLocaleString("en-US")}
             unit="vehicles"
             context={`PCU: ${overview.totalPcu.toLocaleString("en-US", {
               maximumFractionDigits: 1,
             })}`}
-            badgeText="Overview"
             tone="brand"
-            icon={<Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />}
+            icon={<Car className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />}
           />
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="h-full">
           <KpiCard
-            label="Active Demo Junctions"
+            kpiCode="KPI 04"
+            label="Active Corridor Nodes"
             value={String(junctions.length)}
             unit="nodes"
-            context={`${overview.observedJunctionCount} with simulated records.`}
-            badgeText="Network"
+            context={`${overview.observedJunctionCount} with simulated records`}
             tone="neutral"
             icon={
-              <MapPin className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+              <MapPin className="h-3.5 w-3.5 text-[#111827]" aria-hidden="true" />
             }
           />
         </StaggerItem>
       </StaggerGroup>
+
+      {/* Geographic Target Scope Map */}
+      <ScrollReveal>
+        <section
+          aria-label="Simulation corridor scope map"
+          className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#111827]">
+                Corridor Scenario Context Map
+              </h2>
+              <p className="mt-0.5 text-xs text-[#64748B]">
+                Select any Bengaluru node to scope simulation generation or inspect stored 15-min interval playback.
+              </p>
+            </div>
+            {targetJunctionId !== "all" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setPlaybackIndex(0);
+                  setTargetJunctionId("all");
+                }}
+                className="rounded-md border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#111827] hover:border-[#FF6B00] hover:text-[#C2410C]"
+              >
+                Scope: All Nodes
+              </button>
+            ) : null}
+          </div>
+
+          <CorridorLeafletMap
+            nodes={junctions.map((j): MapJunctionNode => {
+              const activeStep =
+                playbackBuckets.length > 0
+                  ? playbackBuckets[clampedPlaybackIndex]
+                  : null;
+              const isSelectedTarget = targetJunctionId === j.id;
+              return {
+                id: j.id,
+                code: j.code,
+                name: j.name,
+                corridor: j.corridor ?? "Demo Corridor",
+                latitude: j.latitude,
+                longitude: j.longitude,
+                primaryMetricLabel: isSelectedTarget && activeStep
+                  ? "Step Interval"
+                  : "Corridor Scope",
+                primaryMetricValue:
+                  isSelectedTarget && activeStep
+                    ? `${activeStep.totalVehicles.toLocaleString("en-US")} veh`
+                    : `${j.laneCount ?? 4} lanes`,
+                congestionLevel:
+                  isSelectedTarget && activeStep
+                    ? classifyCongestionLevel(activeStep.averageCongestionIndex)
+                    : null,
+              };
+            })}
+            selectedJunctionId={
+              targetJunctionId !== "all" ? targetJunctionId : null
+            }
+            onSelectJunction={(jId) => {
+              setIsPlaying(false);
+              setPlaybackIndex(0);
+              setTargetJunctionId((prev) => (prev === jId ? "all" : jId));
+            }}
+            heightClass="h-[260px]"
+            modeLabel="Scenario Target Map · No Invented Vehicle Trajectories"
+          />
+        </section>
+      </ScrollReveal>
 
       {/* Scenarios + Generation Form */}
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
@@ -851,6 +930,13 @@ export function SimulationView() {
                             />
                             <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
                             <Tooltip
+                              wrapperStyle={{ zIndex: 50, outline: "none" }}
+                              contentStyle={{
+                                backgroundColor: "#FFFFFF",
+                                borderColor: "#E5E7EB",
+                                borderRadius: "10px",
+                                color: "#111827",
+                              }}
                               formatter={(val) => [
                                 Number(val ?? 0).toLocaleString("en-US"),
                                 "Observed Vehicles",

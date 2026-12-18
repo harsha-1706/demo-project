@@ -1,61 +1,10 @@
 "use client";
 
-import { useReducedMotion } from "framer-motion";
-import { useState, useSyncExternalStore } from "react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import {
-  AnalyticsEmptyState,
-  AnalyticsLoadingState,
-} from "@/components/dashboard/AnalyticsStates";
+import { ArrowLeft, ArrowRight, ArrowUp } from "lucide-react";
+import { useState } from "react";
+import { AnalyticsEmptyState } from "@/components/dashboard/AnalyticsStates";
 import { Badge } from "@/components/ui/Badge";
 import type { TurningDirection, TurningDirectionSummary } from "@/types/traffic";
-
-const emptySubscribe = () => () => {};
-
-function useIsClient(): boolean {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
-}
-
-interface TurningTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload: TurningDirectionSummary }>;
-}
-
-function TurningTooltip({ active, payload }: TurningTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const item = payload[0].payload;
-
-  return (
-    <div className="min-w-[180px] rounded-lg border border-[#E5E7EB] bg-white p-3 shadow-md">
-      <div className="flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="h-2.5 w-2.5 rounded-full"
-          style={{ backgroundColor: item.color }}
-        />
-        <span className="text-xs font-semibold text-[#111827]">
-          {item.label}
-        </span>
-      </div>
-      <div className="mt-2 flex items-baseline justify-between gap-4 border-t border-[#E5E7EB] pt-2 text-xs">
-        <span className="text-[#64748B]">Movements</span>
-        <span className="font-mono font-bold text-[#111827] tabular-nums">
-          {item.count.toLocaleString("en-US")}
-        </span>
-      </div>
-      <div className="mt-1 flex items-center justify-between gap-4 text-xs text-[#64748B]">
-        <span>Share</span>
-        <span className="font-mono font-semibold text-[#C2410C] tabular-nums">
-          {item.percentageShare.toFixed(1)}%
-        </span>
-      </div>
-    </div>
-  );
-}
 
 interface TurningDistributionChartProps {
   directions: TurningDirectionSummary[];
@@ -64,18 +13,27 @@ interface TurningDistributionChartProps {
   onResetFilters: () => void;
 }
 
+const DIRECTION_ICONS: Record<TurningDirection, typeof ArrowUp> = {
+  left: ArrowLeft,
+  straight: ArrowUp,
+  right: ArrowRight,
+};
+
+/**
+ * Three proportional directional movement bars replacing the turning donut
+ * chart for zero-overlap readability at all viewport sizes.
+ */
 export function TurningDistributionChart({
   directions,
   totalClassifiedMovements,
   observationPeriodLabel,
   onResetFilters,
 }: TurningDistributionChartProps) {
-  const isClient = useIsClient();
-  const shouldReduceMotion = useReducedMotion();
   const [highlighted, setHighlighted] = useState<TurningDirection | null>(null);
 
+  const ordered = [...directions].sort((a, b) => b.count - a.count);
   const activeItem = highlighted
-    ? directions.find((d) => d.direction === highlighted) ?? null
+    ? ordered.find((d) => d.direction === highlighted) ?? null
     : null;
 
   return (
@@ -91,13 +49,24 @@ export function TurningDistributionChart({
                 id="turning-distribution-heading"
                 className="text-base font-semibold tracking-tight text-[#111827]"
               >
-                Turning Distribution
+                Movement Split
               </h3>
-              <Badge tone="neutral">3 movements</Badge>
+              <Badge tone="neutral">Proportional Bars</Badge>
             </div>
             <p className="mt-1 text-xs text-[#64748B]">
               Classified directional shares ({observationPeriodLabel})
             </p>
+          </div>
+
+          <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-2.5 py-1.5 text-right">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+              {activeItem ? activeItem.label : "Classified Total"}
+            </div>
+            <div className="font-mono text-sm font-bold text-[#111827] tabular-nums">
+              {activeItem
+                ? `${activeItem.count.toLocaleString("en-US")} (${activeItem.percentageShare.toFixed(1)}%)`
+                : totalClassifiedMovements.toLocaleString("en-US")}
+            </div>
           </div>
         </div>
 
@@ -109,71 +78,37 @@ export function TurningDistributionChart({
               onResetFilters={onResetFilters}
             />
           </div>
-        ) : !isClient ? (
-          <div className="mt-4">
-            <AnalyticsLoadingState heightClass="h-[220px]" />
-          </div>
         ) : (
-          <div className="mt-3 flex flex-col gap-4">
-            <div className="relative mx-auto h-[210px] w-full max-w-[240px]">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                <PieChart>
-                  <Pie
-                    data={directions}
-                    dataKey="count"
-                    nameKey="label"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={60}
-                    outerRadius={86}
-                    paddingAngle={3}
-                    stroke="#FFFFFF"
-                    strokeWidth={2}
-                    isAnimationActive={!shouldReduceMotion}
-                    animationDuration={500}
-                    onMouseEnter={(_, index) => {
-                      const target = directions[index];
-                      if (target) setHighlighted(target.direction);
-                    }}
-                    onMouseLeave={() => setHighlighted(null)}
-                  >
-                    {directions.map((item) => (
-                      <Cell
-                        key={item.direction}
-                        fill={item.color}
-                        fillOpacity={
-                          highlighted && highlighted !== item.direction
-                            ? 0.3
-                            : 1
-                        }
-                        className="cursor-pointer transition-opacity duration-200"
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<TurningTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="font-mono text-xl font-bold text-[#111827] tabular-nums">
-                  {activeItem
-                    ? activeItem.count.toLocaleString("en-US")
-                    : totalClassifiedMovements.toLocaleString("en-US")}
-                </span>
-                <span className="max-w-[120px] truncate text-[11px] font-medium text-[#64748B]">
-                  {activeItem
-                    ? `${activeItem.label} (${activeItem.percentageShare.toFixed(1)}%)`
-                    : "Classified Movements"}
-                </span>
-              </div>
+          <div className="mt-5 space-y-3">
+            {/* Combined Stacked Proportion Bar */}
+            <div
+              role="img"
+              aria-label={`Directional split: ${ordered
+                .map((d) => `${d.label} ${d.percentageShare.toFixed(1)}%`)
+                .join(", ")}`}
+              className="flex h-3.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]"
+            >
+              {ordered.map((d) => (
+                <div
+                  key={d.direction}
+                  style={{
+                    width: `${Math.max(2, d.percentageShare)}%`,
+                    backgroundColor: d.color,
+                    opacity:
+                      highlighted && highlighted !== d.direction ? 0.35 : 1,
+                  }}
+                  className="transition-all duration-300"
+                />
+              ))}
             </div>
 
             <ul
-              aria-label="Turning direction legend"
-              className="space-y-1.5"
+              aria-label="Turning direction breakdown"
+              className="space-y-2.5 pt-1"
             >
-              {directions.map((item) => {
+              {ordered.map((item) => {
                 const isActive = highlighted === item.direction;
+                const Icon = DIRECTION_ICONS[item.direction];
                 return (
                   <li key={item.direction}>
                     <button
@@ -182,28 +117,49 @@ export function TurningDistributionChart({
                       onMouseLeave={() => setHighlighted(null)}
                       onFocus={() => setHighlighted(item.direction)}
                       onBlur={() => setHighlighted(null)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] ${
+                      onClick={() =>
+                        setHighlighted((prev) =>
+                          prev === item.direction ? null : item.direction
+                        )
+                      }
+                      aria-pressed={isActive}
+                      className={`w-full rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6B00] ${
                         isActive
-                          ? "border-[#FED7AA] bg-[#FFF0E5]"
-                          : "border-[#E5E7EB] bg-[#F8FAFC] hover:bg-white"
+                          ? "border-[#FF6B00]/60 bg-[#FFF0E5]/55"
+                          : "border-[#E5E7EB] bg-[#F8FAFC] hover:border-[#CBD5E1] hover:bg-white"
                       }`}
                     >
-                      <span className="flex items-center gap-2 font-semibold text-[#111827]">
-                        <span
-                          aria-hidden="true"
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: item.color }}
-                        />
-                        <span>{item.label}</span>
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        <strong className="text-[#111827]">
-                          {item.count.toLocaleString("en-US")}
-                        </strong>{" "}
-                        <span className="text-[#64748B]">
-                          ({item.percentageShare.toFixed(1)}%)
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-2 font-semibold text-[#111827]">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-white"
+                            style={{ backgroundColor: item.color }}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                          <span>{item.label}</span>
                         </span>
-                      </span>
+
+                        <span className="flex items-center gap-2.5 font-mono tabular-nums">
+                          <span className="font-bold text-[#111827]">
+                            {item.count.toLocaleString("en-US")}
+                          </span>
+                          <span className="w-12 text-right font-semibold text-[#C2410C]">
+                            {item.percentageShare.toFixed(1)}%
+                          </span>
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB]/80">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${Math.min(100, Math.max(3, item.percentageShare))}%`,
+                            backgroundColor: item.color,
+                          }}
+                        />
+                      </div>
                     </button>
                   </li>
                 );
@@ -212,6 +168,10 @@ export function TurningDistributionChart({
           </div>
         )}
       </div>
+
+      <p className="mt-4 border-t border-[#E5E7EB] pt-3 text-[11px] text-[#64748B]">
+        Schematic proportions are computed strictly from classified turning records.
+      </p>
     </section>
   );
 }

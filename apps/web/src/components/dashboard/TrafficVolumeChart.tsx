@@ -179,6 +179,7 @@ export function TrafficVolumeChart({
                     tickFormatter={(val: number) => val.toLocaleString("en-US")}
                   />
                   <Tooltip
+                    wrapperStyle={{ zIndex: 50, outline: "none" }}
                     content={<VolumeTooltip />}
                     cursor={{
                       stroke: "#CBD5E1",

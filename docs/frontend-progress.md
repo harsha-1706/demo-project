@@ -1,6 +1,49 @@
 # TrafficPulse Frontend Progress
 
-> **Checkpoint (`FE-04R / FE-05R / FE-07R`):** Synchronized `nihal-frontend` with Express REST API integration (`05269f2`) + port-`3100` CORS fix (`4445729`), reconciled full FE-04 historical analytics onto live API endpoints in `/analytics`, restored `Team TRINETRA-X · YUGMORA 2026` branding, added read-only client playback in `/simulation`, refined `/forecasting` confidence bands/scores/pagination, and verified via TypeScript, ESLint, production build, `63/63` backend tests, live Express `503`/CORS checks, and isolated Edge CDP browser QA.
+> **Checkpoint (`GIT-04 / FE-08.2` — Visually Approved & Published to `nihal-frontend`):** Nihal completed personal visual inspection and approved `FE-08.2`. Replaced the previous graph-heavy layout with an interactive Leaflet/OpenStreetMap geospatial control tower across Overview (`60:40` map + Congestion Watchlist), Junctions (Geographic Explorer + Inspector), Historical Analytics (Period Snapshot Map + progressive-disclosure tabs), Simulation (Scenario Context Map + interval playback), and Forecasting (Forecast Hotspot Map + confidence-band timeline); compact `173px` KPI cards; zero-overlap proportional bar visualizations replacing unnecessary donut/pie charts; high-contrast tooltips; genuine `IntersectionObserver` scroll-triggered animations; and landing accessibility/contrast corrections. Verified across TypeScript (`0`), ESLint (`0`), production build (`0`), `63/63` backend tests, `verify-analytics.cjs`, and Edge CDP across `1920`–`390px` viewports and all 7 routes; published via PR to `develop` for Harsha's independent review ahead of `FE-09`.
+
+## Stage FE-08.2 — Complete Premium UI/UX Transformation & Visual Correction (Visually Approved)
+
+- **Approval & Publication Status (`GIT-04`):** Personally inspected and visually approved by Nihal; committed to `nihal-frontend` and submitted via PR to `develop` for independent collaborator review before `FE-09`.
+
+- **Previous Rejection & Backup:** `FE-08.1B` failed Nihal's visual review for looking too similar to the prior graph-heavy layout, missing geographic maps, tall `315px` KPI cards, overlapping pie/donut readability, static scroll reveals, and un-redesigned secondary modules. Previous `FE-08.1B` changes were preserved in external backup `scratch/backup-fe08-1b/` before executing `FE-08.2`.
+- **Leaflet Geographic Intelligence (`leaflet` + `@types/leaflet`, `src/components/maps/CorridorLeafletMap.tsx`):**
+  - Integrated client-only OpenStreetMap + Leaflet corridor maps plotting real backend `(latitude, longitude)` coordinates with semantic severity markers (`Low`, `Moderate`, `High`, `Severe`, `Predicted`), keyboard-accessible node selector pills, tile-failure coordinate fallback notice, and explicit `Simulated` attribution.
+- **Control Tower Overview & Compact KPI Cards (`KpiCard.tsx`, `OverviewDashboard.tsx`):**
+  - Replaced tall `315px` KPI boxes with compact `173px` Navlo-proportioned KPI cards (`KPI 01`–`KPI 04`), unboxed editorial decision headline (`"Monitoring urban mobility."`), and an immediate `60:40` Bengaluru Corridor Map + prioritized Congestion Watchlist focal point.
+- **Module-Wide Consistency & Progressive Disclosure:**
+  - **Junctions (`JunctionMonitoringView.tsx`, `JunctionDetailPanel.tsx`, `CongestionDistributionCard.tsx`):** Paired interactive Explorer Map + `mode="summary"` Inspector beside scoped charts and compact stacked severity-tier bars.
+  - **Turning Patterns (`TurningPatternsView.tsx`, `TurningDistributionChart.tsx`):** Prioritized the schematic movement diagram beside three clear proportional directional bars.
+  - **Historical Analytics (`TrafficAnalyticsView.tsx`):** Paired primary trend with a Period Congestion Snapshot Map and organized secondary analytics (`Peak Hours & Insights`, `Categories & Junctions`, `Congestion Heatmap`, `Observations Table`) under accessible progressive-disclosure tabs.
+  - **Simulation & Forecasting (`SimulationView.tsx`, `ForecastingView.tsx`):** Added geographic corridor context and forecast hotspot maps alongside timeline playback and confidence-band prediction charts.
+- **Pie-Chart Removal & Tooltip Readability (`VehicleDistributionChart.tsx`, `TurningDistributionChart.tsx`, `CongestionDistributionCard.tsx`, Recharts Charts):**
+  - Replaced redundant donut charts (`VehicleDistribution`, `TurningDistribution`, `CongestionDistribution`) with horizontal proportional bars and stacked severity strips so every label, count, and `%` share stays readable without center-text collisions.
+  - Upgraded all remaining Recharts `<Tooltip>` instances with opaque `#FFFFFF` cards and `wrapperStyle={{ zIndex: 50, outline: "none" }}`.
+- **Scroll Animations & Landing Accessibility (`MotionPrimitives.tsx`, `LandingPageView.tsx`, `globals.css`):**
+  - Implemented `useLayoutEffect` + `IntersectionObserver` scroll-triggered reveals (`22px -> 0px`, `opacity: 0 -> 1`) on below-the-fold sections with `prefers-reduced-motion` safety. Fixed `#main-content` skip-link target and dark footer contrast in `LandingPageView.tsx`.
+- **Verification & Remaining Limitations:**
+  - `tsc --noEmit` (`0`), `eslint` (`0`), `next build` (`0` across 11 static routes), `npm.cmd --prefix backend test` (`63/63`), and `verify-analytics.cjs` passed.
+  - Edge CDP verified `173px` KPI height, `4` interactive Leaflet markers, below-the-fold `waiting -> revealed` scroll animation metrics, reduced-motion immediate visibility, active Recharts tooltip + proportional bar interaction, `0` horizontal overflow across `1920`, `1536`, `1440`, `1280`, `1024`, `768`, and `390px`, `0` hydration/console errors across all 7 routes.
+  - **Environment Limitation:** Live Supabase DB credentials remain unconfigured locally (`503 DATABASE_NOT_CONFIGURED` on direct unintercepted Express calls); populated UI QA and live visual preview use the isolated Edge CDP Fetch test harness.
+
+---
+
+## Stage FE-08.1B — Premium Mobility Control Tower Foundation (Superseded by FE-08.2)
+
+- **Visual Reference & Concept B Alignment:** Inspected Navlo (`https://netmakers.pl/navlo-admin-wm/index.html`) visual hierarchy and adapted layout clarity, dark charcoal status strip, categorized sidebar navigation, editorial decision typography, and numbered KPI cards onto TrafficPulse Concept B (`#171717`, `#F5F6F8`, `#FFFFFF`, `#FF6B00`, `#C2410C`) without Navlo branding, logistics copy, fake profiles, or decorative barcodes.
+- **Categorized Sidebar (`src/lib/design-tokens.ts`, `src/components/layout/Sidebar.tsx`, `src/app/junctions/page.tsx`, `src/app/analytics/page.tsx`):** Added `NAVIGATION_GROUPS` (`Control Center` -> `Overview`; `Traffic Intelligence` -> `Junctions`, `Turning Patterns`; `Analytics` -> `Historical Analytics`, `Forecasting`; `Operations` -> `Simulation`) with crisp group headers and collapsed-rail dividers, preserving `Team TRINETRA-X · YUGMORA 2026` attribution.
+- **Compact Utility Header (`src/components/layout/DashboardHeader.tsx`, `src/components/layout/AppShell.tsx`, `src/app/dashboard/page.tsx`):** Streamlined the sticky top utility bar (`TrafficPulse` > active breadcrumb, region/mode chips, `Product Home` link) and moved page `<h1>` headings cleanly out of the sticky bar (`hidePageHeading` on `/dashboard` so `/dashboard` renders a single editorial decision `<h1>`).
+- **Operational Status Strip & Upgraded KPI Cards (`src/components/dashboard/OperationalStatusStrip.tsx`, `src/components/dashboard/KpiCard.tsx`, `src/components/dashboard/OverviewDashboard.tsx`):**
+  - Added dark charcoal `OperationalStatusStrip` showing region, live monitored node count, `high / severe` attention badge, IST observation window, `+30m` forecast status, and `Simulated Dataset` label.
+  - Upgraded `KpiCard` with optional `kpiCode` (`KPI 01`–`KPI 04`), `isAlert` emphasis ring, and real SVG sparkline support rendered exclusively on `KPI 01` (`Total Observed Vehicles`) using actual `trendBuckets` values.
+  - Reorganized `/dashboard` above-the-fold flow (`OperationalStatusStrip` -> Editorial decision `<h1>` & quick links -> `ObservationFilters` -> equal-height `KPI 01`–`KPI 04` -> existing charts & junction watchlist), keeping `Leaflet` maps (`FE-08.1C`) and chart pruning (`FE-08.1D`) strictly out of scope.
+- **Verification Results:**
+  - `pnpm.cmd --dir apps/web run typecheck` (`0` errors) and `pnpm.cmd --dir apps/web run lint` (`0` errors).
+  - `pnpm.cmd --dir apps/web run build`: succeeded cleanly across all 11 prerendered routes (`/`, `/dashboard`, `/junctions`, `/turning-patterns`, `/analytics`, `/forecasting`, `/simulation`).
+  - `npm.cmd --prefix backend test`: `63/63` tests passed; `scratch/verify-analytics.cjs` passed all analytics/regression assertions.
+  - Isolated Edge CDP browser QA against production `next start -p 3100` (with OpenAPI-aligned Fetch test harness + `503` error test): passed `1920x1080`, `1536x864`, `1440x1024`, `1280x800`, `1024x768`, `768x1024`, and `390x844` zero-overflow checks, mobile drawer toggle, equal KPI card heights (`315px`), `KPI 01`-only sparkline check, zero React hydration/console errors across all 7 routes. Local `.env` Supabase connection remains unconfigured on this workstation (`503 DATABASE_NOT_CONFIGURED` on live Express calls without CDP harness).
+
+---
 
 ## Stage FE-04R / FE-05R / FE-07R — Historical Analytics Reconciliation, Branding & Refinement
 

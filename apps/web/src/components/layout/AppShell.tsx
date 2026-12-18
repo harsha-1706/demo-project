@@ -12,6 +12,7 @@ interface AppShellProps {
   breadcrumbLabel?: string;
   pageTitle?: string;
   pageDescription?: string;
+  hidePageHeading?: boolean;
   children: ReactNode;
 }
 
@@ -21,6 +22,7 @@ export function AppShell({
   breadcrumbLabel,
   pageTitle,
   pageDescription,
+  hidePageHeading = false,
   children,
 }: AppShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -87,6 +89,7 @@ export function AppShell({
           breadcrumbLabel={breadcrumbLabel}
           title={pageTitle}
           description={pageDescription}
+          hidePageHeading={hidePageHeading}
           isDrawerOpen={isDrawerOpen}
           onOpenDrawer={() => setIsDrawerOpen(true)}
         />
