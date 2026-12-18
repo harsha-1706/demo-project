@@ -1,34 +1,21 @@
 # Development Workflow
 
-This document outlines the team's phased execution and collaboration workflow for the **TrafficPulse** demo project (`harsha-1706/demo-project`).
+This document outlines the phased execution and integration workflow for **TrafficPulse** (`harsha-1706/demo-project`).
 
-## Phase 1: Architecture Alignment & Environment Setup
-1. Review [ARCHITECTURE.md](ARCHITECTURE.md), [BRANCHING_STRATEGY.md](BRANCHING_STRATEGY.md), and [TESTING.md](TESTING.md) as a team.
-2. Finalize REST API contracts, Supabase PostgreSQL schema boundaries, and simulated dataset conventions before parallel implementation begins.
-3. Update `.env.example` (variable keys only, never real secrets) as environment requirements become concrete.
-4. Sync all contributor branches from `develop` once foundational setup PRs are merged.
+## Phase 1: Repository Initialization & Architecture Alignment (Completed)
+- Initialized the six-branch governance model, GitHub Actions CI (`repo-governance.yml`), and [DATABASE_DESIGN.md](DATABASE_DESIGN.md) blueprint.
 
-## Phase 2: Parallel Feature Development
-Each contributor works independently on their assigned branch:
-- **Harsha (`harsha-database`)**: Supabase PostgreSQL schema, migrations, data layer integration, and simulated observation provenance fields.
-- **Harsha (`harsha-backend`)**: Node.js / Express.js REST API endpoints, validation, and analytics aggregation logic.
-- **Nihal (`nihal-frontend`)**: Web dashboard UI, visualizations, junction-level views, and REST API integration.
-- **Future ML Stream (`vishwa-ml-llm-automation`)**: Python-based forecasting and automation extensions (retained from reference branching structure; active assignment to be decided later).
+## Phase 2: Database & Backend API Implementation (Completed via PR #1 & PR #2)
+- **`harsha-database` (PR #1):** Implemented [20261217000100_initial_trafficpulse_schema.sql](supabase/migrations/20261217000100_initial_trafficpulse_schema.sql) (7 tables + RLS), [seed.sql](supabase/seed.sql) (7 vehicle categories), and live Supabase verification on `bcvseouobwiuuocqgkng`.
+- **`harsha-backend` (PR #2):** Implemented the Express REST API (`20261217000200..400` atomic RPC migrations, 18 initial endpoints covering health, reference data, deterministic simulation, historical analytics, and statistical forecasting `weighted_diurnal_trend_v1`), OpenAPI `3.1.0` contract, and Postman collection.
 
-## Phase 3: Continuous Integration into `develop`
-1. Open small, focused Pull Requests from contributor branches into `develop` early and often.
-2. Resolve merge conflicts collaboratively via PRs into `develop`.
-3. Verify frontend, backend, database, and future ML interfaces work together end-to-end on `develop`.
-4. Expand CI checks in `.github/workflows/` as application code and automated tests are introduced.
+## Phase 3: Frontend Control Tower & Full-Stack Integration (Completed via PR #3, #4, #5)
+- **`nihal-frontend` (PR #3–#5):** Built all 7 Next.js `16.5.2` App Router routes (`/`, `/dashboard`, `/junctions`, `/analytics`, `/turning-patterns`, `/forecasting`, `/simulation`), Leaflet + OpenStreetMap geospatial views, Recharts dashboards, `IntersectionObserver` scroll animations, and responsive mobile/tablet/desktop layouts verified against live Express + Supabase.
 
-## Phase 4: Integration Verification & Demo Readiness
-1. Verify integrated builds from `develop` with prepared and simulated traffic observations.
-2. Run Postman API checks, automated backend tests, and frontend/integration checks per [TESTING.md](TESTING.md).
-3. Confirm all simulated data is clearly labeled as simulated across API payloads and UI components.
-4. Fix any integration or environment issues via PRs into `develop`.
+## Phase 4: Zero-Budget Production Deployment (Completed via PR #6 & Phase 11)
+- **`harsha-backend` (PR #6):** Configured Vercel Hobby Free deployment for backend (`trafficpulse-api`) and frontend (`trafficpulse-web`) alongside [DEPLOYMENT.md](DEPLOYMENT.md) and recovery procedures at `₹0`.
 
-## Phase 5: Final Release to `main`
-1. Confirm `develop` is stable, all checks pass, and the end-to-end demo flow is verified.
-2. Open a Pull Request from `develop` to `main`.
-3. Complete final review and merge into `main`.
-4. Verify the demo-ready state on `main`.
+## Phase 5: AI/ML Prediction Integration & Production Release (Completed via PR #7 & Phase 11)
+- **`vishwa-ml-llm-automation` (PR #7):** Integrated the offline Python ML training pipeline (`ml/`), serialized Ridge Regression artifact (`traffic_ml_model_v1`), 5 new `/api/v1/ai/*` endpoints (`23` total routes), grounded fallback explainer (`llm-explainer.js`), and `AiTrafficPredictorPanel.tsx` (with per-junction default origin resolution and `400 STALE_HISTORICAL_DATA` validation).
+- **Production Release:** Deployed integrated `develop` (`ceab688965e773ad6b7af1900fb0291bbc8f0223`) to https://trafficpulse-web.vercel.app and https://trafficpulse-api.vercel.app with full live 10-junction and 7-route browser QA passing.
+- **Pending Release Governance:** `main` retains the initial governance baseline until a formal `develop` → `main` release PR is reviewed and merged.
