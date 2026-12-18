@@ -1,40 +1,37 @@
-# TrafficPulse
+# TrafficPulse — Database Engineering Branch (`harsha-database`)
 
-**TrafficPulse** is an independent **Mobility Tech** demo project for web-based traffic analytics.
+**TrafficPulse** is an independent **Mobility Tech** traffic analytics demo platform built by Team **TRINETRA-X** (YUGMORA '26), inspired by the Bengaluru Mobility Challenge 2024.
 
-> **Status:** Repository Initialization Only — Governance, branching structure, and documentation are established here prior to incremental backend, database, and frontend development.
+> **Branch Scope (`harsha-database`):** Contains Phases 1–3 database architecture, PostgreSQL schema migration, Row Level Security (RLS), and reference seed data integrated into `develop` via PR #1. Backend REST APIs, Next.js frontend, Python ML pipeline, and Vercel deployment configs live on their respective contributor branches and integrated on `develop`.
 
-## Project Overview
+## Integrated Live Production Deployment (from `develop`)
+- **Frontend:** https://trafficpulse-web.vercel.app
+- **Backend API:** https://trafficpulse-api.vercel.app
+- **Database Health:** https://trafficpulse-api.vercel.app/api/v1/health/database
 
-TrafficPulse is designed to visualize vehicle movement, traffic volume, junction-level patterns, historical trends, and short-term traffic forecasts.
+## Implemented Database Artifacts on This Branch
+- **Database Design Blueprint:** [DATABASE_DESIGN.md](DATABASE_DESIGN.md)
+- **Initial Schema Migration:** [20261217000100_initial_trafficpulse_schema.sql](supabase/migrations/20261217000100_initial_trafficpulse_schema.sql)
+- **Reference Seed Data:** [seed.sql](supabase/seed.sql) (7 vehicle categories with PCU factors)
+- **Supabase Configuration:** [supabase/config.jsonc](supabase/config.jsonc) (`bcvseouobwiuuocqgkng`) & [supabase/README.md](supabase/README.md)
 
-- **Inspiration & Independence:** Inspired by the Bengaluru Mobility Challenge 2024, this repository is an independent demo project and is not the original competition solution.
-- **Data Approach:** Initial iterations use structured, prepared, and simulated traffic observations rather than CCTV video processing or a computer vision pipeline. All simulated data must be clearly identified as simulated across data models, API responses, and UI views.
+### Seven Relational Tables
+1. `junctions` — Monitored intersections, coordinates, lane counts, hourly PCU capacities
+2. `vehicle_categories` — 7 vehicle classes (`car`, `two_wheeler`, `three_wheeler`, `bus`, `lcv`, `truck`, `bicycle`) and PCU weights
+3. `simulation_scenarios` — Synthetic traffic scenario definitions (`uq_simulation_scenarios_single_default`)
+4. `traffic_observations` — Timestamped 15-minute observation intervals (`TIMESTAMPTZ`, `is_simulated`, `data_source`)
+5. `observation_vehicle_counts` — Per-category vehicle & PCU breakdown per observation
+6. `turning_movements` — `left`, `straight`, `right` movement counts per observation
+7. `traffic_forecasts` — Predicted aggregate and category-level volumes (`is_predicted`, `is_simulated_basis`, isolated from observations)
 
-## Planned Technology Stack
-
-| Layer | Planned Technology |
-| --- | --- |
-| Backend | Node.js, Express.js (JavaScript) |
-| Database | Supabase PostgreSQL |
-| Database Integration | Supabase JavaScript Client |
-| API | REST |
-| Future ML | Python |
-| Testing | Postman, Automated backend testing |
-| Version Control | Git, GitHub |
-
-## Team & Branch Ownership
-
-| Member | Role | Responsibility | Assigned Branch |
-| --- | --- | --- | --- |
-| Harsha (`@harsha-1706`) | Repository Owner (`admin`) | Backend API, application logic, database schema, and data layer | `harsha-backend`, `harsha-database` |
-| Nihal | Collaborator | Frontend development | `nihal-frontend` |
-| TBD | To be assigned | ML, forecasting, and automation (branch retained from reference structure; active assignment to be decided later) | `vishwa-ml-llm-automation` |
+## Security & Data Provenance
+- **Row Level Security:** Enabled (`ENABLE ROW LEVEL SECURITY`) on all 7 public tables with `default-deny` for `anon`/`authenticated` roles; database reads/writes execute strictly through the backend server using `SUPABASE_SERVICE_ROLE_KEY`.
+- **Simulated Data Transparency:** Designed for synthetic traffic observations and predicted baselines—not live CCTV detection or official Bengaluru traffic authority feeds.
+- **Note on Later RPC Migrations:** Atomic simulation, analytics aggregation, and forecast batch RPC migrations (`20261217000200`–`20261217000400`) were added later alongside backend implementation on `harsha-backend` and integrated on `develop`.
 
 ## Repository Documentation
-
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Team roles, branch usage, PR expectations, and collaboration rules
-- [BRANCHING_STRATEGY.md](BRANCHING_STRATEGY.md) — Branch structure, promotion workflow, and protection policies
-- [ARCHITECTURE.md](ARCHITECTURE.md) — TrafficPulse system overview, data approach, and planned technology stack
-- [HACKATHON_WORKFLOW.md](HACKATHON_WORKFLOW.md) — Phased execution and integration workflow for incremental development
-- [TESTING.md](TESTING.md) — Testing policy, validation layers, and release approval requirements
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [BRANCHING_STRATEGY.md](BRANCHING_STRATEGY.md)
+- [ARCHITECTURE.md](ARCHITECTURE.md)
+- [HACKATHON_WORKFLOW.md](HACKATHON_WORKFLOW.md)
+- [TESTING.md](TESTING.md)
