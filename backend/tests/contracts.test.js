@@ -69,14 +69,14 @@ afterEach(async () => {
 });
 
 describe('OpenAPI 3.1 Specification & Express Route Contract Verification', () => {
-  it('defines valid OpenAPI 3.1 metadata and all 18 implemented API routes', () => {
+  it('defines valid OpenAPI 3.1 metadata and all 23 implemented API routes', () => {
     assert.equal(openApiSpec.openapi, '3.1.0');
     assert.equal(openApiSpec.info.title, 'TrafficPulse Mobility Demo API');
     const routeCount = Object.values(openApiSpec.paths).reduce(
       (sum, methods) => sum + Object.keys(methods).length,
       0,
     );
-    assert.equal(routeCount, 18);
+    assert.equal(routeCount, 23);
   });
 
   it('mounts every OpenAPI path and method on the Express app without 404 Route not found', async () => {
@@ -84,7 +84,9 @@ describe('OpenAPI 3.1 Specification & Express Route Contract Verification', () =
     const sampleUuid = '11111111-1111-4111-8111-111111111111';
 
     for (const [openApiPath, operations] of Object.entries(openApiSpec.paths)) {
-      const resolvedPath = openApiPath.replace('{id}', sampleUuid);
+      const resolvedPath = openApiPath
+        .replace('{id}', sampleUuid)
+        .replace('{junctionId}', sampleUuid);
       for (const method of Object.keys(operations)) {
         const res = await fetch(`${baseUrl}${resolvedPath}`, {
           method: method.toUpperCase(),

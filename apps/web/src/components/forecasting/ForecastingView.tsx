@@ -27,6 +27,7 @@ import {
   AnalyticsErrorState,
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
+import { AiTrafficPredictorPanel } from "@/components/forecasting/AiTrafficPredictorPanel";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import {
   CorridorLeafletMap,
@@ -428,6 +429,16 @@ export function ForecastingView() {
           </div>
         </div>
       </section>
+
+      {/* Experimental AI ML Traffic Predictor & Grounded Explanation */}
+      <AiTrafficPredictorPanel
+        junctions={junctions}
+        scenarios={scenarios}
+        overview={overview}
+        observedTrends={state.observedTrends}
+        activeJunctionFilter={selectedJunctionId}
+        isClient={isClient}
+      />
 
       {/* Query Scope + Forecast Generation Form */}
       <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">

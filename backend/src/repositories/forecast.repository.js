@@ -51,7 +51,7 @@ export async function insertForecastsBatch(supabaseClient, forecastRows) {
  */
 export async function findAggregateForecasts(
   supabaseClient,
-  { junctionId, scenarioId, start, end, horizonMinutes, limit = 200 },
+  { junctionId, scenarioId, start, end, horizonMinutes, modelName = null, limit = 200 },
 ) {
   const data = await executeSupabaseRead(supabaseClient, (client) => {
     let query = client
@@ -65,6 +65,7 @@ export async function findAggregateForecasts(
     if (start) query = query.gte('target_interval_start', start);
     if (end) query = query.lte('target_interval_end', end);
     if (horizonMinutes) query = query.eq('horizon_minutes', horizonMinutes);
+    if (modelName) query = query.eq('model_name', modelName);
 
     return query
       .order('target_interval_start', { ascending: true })

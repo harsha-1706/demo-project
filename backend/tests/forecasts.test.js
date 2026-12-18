@@ -216,6 +216,7 @@ function createForecastMockClient({
           select() {
             let filterCategoryNotNull = false;
             let eqId = null;
+            let eqModelName = null;
             const chain = {
               is() {
                 return chain;
@@ -229,6 +230,7 @@ function createForecastMockClient({
               },
               eq(col, val) {
                 if (col === 'id') eqId = val;
+                if (col === 'model_name') eqModelName = val;
                 return chain;
               },
               gte() {
@@ -248,7 +250,12 @@ function createForecastMockClient({
                 if (filterCategoryNotNull) {
                   return { data: [], error: null };
                 }
-                return { data: forecastsList.filter((f) => !f.vehicle_category_id), error: null };
+                const filtered = forecastsList.filter(
+                  (f) =>
+                    !f.vehicle_category_id &&
+                    (!eqModelName || f.model_name === eqModelName),
+                );
+                return { data: filtered, error: null };
               },
             };
             return chain;
@@ -488,5 +495,75 @@ describe('Forecast REST APIs', () => {
     assert.equal(cmpBody.data.evaluation.matchedCount, 1);
     assert.equal(cmpBody.data.comparisons[0].vehicleDifference, 40);
     assert.equal(cmpBody.data.comparisons[0].vehiclePercentageError, 10);
+  });
+
+  it('isolates GET /api/v1/forecasts/compare to weighted_diurnal_trend_v1 by default and honors explicit modelName filter', async () => {
+    const statRow = {
+      id: FORECAST_ID,
+      junction_id: JUNCTION_ID,
+      scenario_id: SCENARIO_ID,
+      vehicle_category_id: null,
+      target_interval_start: '2026-12-17T12:00:00.000Z',
+      target_interval_end: '2026-12-17T12:15:00.000Z',
+      horizon_minutes: 30,
+      predicted_vehicle_count: 420,
+      predicted_pcu: 400,
+      predicted_congestion_index: 0.3556,
+      predicted_congestion_level: 'low',
+      confidence_lower: 390,
+      confidence_upper: 450,
+      confidence_score: 0.88,
+      model_name: FORECAST_MODEL_NAME,
+      model_version: FORECAST_MODEL_VERSION,
+      forecast_generated_at: '2026-12-17T12:00:00.000Z',
+      is_predicted: true,
+      is_simulated_basis: true,
+      junctions: MOCK_JUNCTION,
+      vehicle_categories: null,
+    };
+
+    const mlRow = {
+      ...statRow,
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      predicted_vehicle_count: 500,
+      predicted_pcu: 480,
+      model_name: 'traffic_ml_model_v1',
+      model_version: 'v2',
+    };
+
+    const baseUrl = await startServerWithMock(
+      createForecastMockClient({
+        storedForecasts: [statRow, mlRow],
+        actualObsForCompare: [
+          {
+            id: 'obs-match-cmp',
+            junction_id: JUNCTION_ID,
+            scenario_id: SCENARIO_ID,
+            interval_start: '2026-12-17T12:00:00.000Z',
+            interval_end: '2026-12-17T12:15:00.000Z',
+            total_vehicles: 400,
+            total_pcu: 380,
+            congestion_index: 0.3378,
+            congestion_level: 'low',
+          },
+        ],
+      }),
+    );
+
+    // Default compare must ignore persisted traffic_ml_model_v1 rows
+    const defaultCmpRes = await fetch(`${baseUrl}/api/v1/forecasts/compare`);
+    const defaultCmpBody = await defaultCmpRes.json();
+    assert.equal(defaultCmpRes.status, 200);
+    assert.equal(defaultCmpBody.data.evaluation.matchedCount, 1);
+    assert.equal(defaultCmpBody.data.evaluation.vehicleMetrics.mae, 20);
+    assert.equal(defaultCmpBody.data.comparisons[0].forecastId, FORECAST_ID);
+
+    // Explicit modelName filter selects traffic_ml_model_v1 only
+    const mlCmpRes = await fetch(`${baseUrl}/api/v1/forecasts/compare?modelName=traffic_ml_model_v1`);
+    const mlCmpBody = await mlCmpRes.json();
+    assert.equal(mlCmpRes.status, 200);
+    assert.equal(mlCmpBody.data.evaluation.matchedCount, 1);
+    assert.equal(mlCmpBody.data.evaluation.vehicleMetrics.mae, 100);
+    assert.equal(mlCmpBody.data.comparisons[0].forecastId, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
   });
 });

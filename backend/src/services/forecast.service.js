@@ -338,12 +338,18 @@ export async function listForecasts(supabaseClient, query = {}) {
     }
   }
 
+  const resolvedModelName =
+    typeof query.modelName === 'string' && query.modelName.trim().length > 0
+      ? query.modelName.trim()
+      : FORECAST_MODEL_NAME;
+
   const aggregateRows = await findAggregateForecasts(supabaseClient, {
     junctionId: filters.junctionId,
     scenarioId: filters.scenarioId,
     start: filters.start,
     end: filters.end,
     horizonMinutes,
+    modelName: resolvedModelName,
     limit,
   });
 
@@ -458,12 +464,18 @@ export async function compareForecastsWithObservations(supabaseClient, query = {
     }
   }
 
+  const resolvedModelName =
+    typeof query.modelName === 'string' && query.modelName.trim().length > 0
+      ? query.modelName.trim()
+      : FORECAST_MODEL_NAME;
+
   const forecasts = await findAggregateForecasts(supabaseClient, {
     junctionId: filters.junctionId,
     scenarioId: filters.scenarioId,
     start: filters.start,
     end: filters.end,
     horizonMinutes,
+    modelName: resolvedModelName,
     limit,
   });
 

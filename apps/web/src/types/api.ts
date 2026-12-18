@@ -442,3 +442,249 @@ export interface ForecastQueryParams {
   horizonMinutes?: 15 | 30 | 60 | 120;
   limit?: number;
 }
+
+export interface AiCategoryPredictionItem {
+  categoryCode: ApiVehicleCategoryCode;
+  categoryName: string;
+  predictedVehicleCount: number;
+  predictedPcu: number;
+  sharePct: number;
+}
+
+export interface AiPredictionIntervalItem {
+  timestamp: string;
+  intervalEnd: string;
+  predictedVehicleCount: number;
+  predictedPCU: number;
+  predictedCongestionIndex: number;
+  congestionLevel: string;
+  congestionTier: ApiCongestionLevel;
+  estimatedSpeedKmh: number;
+  confidenceLower: number;
+  confidenceUpper: number;
+  confidenceScore: number;
+  historicalBaselineAtInterval: number | null;
+  deltaFromRecentAverage: number;
+  categoryBreakdown: AiCategoryPredictionItem[];
+}
+
+export interface AiExplanationDto {
+  summary: string;
+  highlights: string[];
+  provider: string;
+  llmModel?: string;
+  mode: "llm_grounded" | "structured_analytics_fallback";
+  llmUsed: boolean;
+  fallbackReason?: string;
+  isSimulationData: boolean;
+}
+
+export interface AiPredictionContinuityDto {
+  status: "contiguous" | "minor_gap_detected" | "irregular_intervals_detected";
+  originGapMinutes: number;
+  maxAllowedOriginGapMinutes: number;
+  latestObservationEnd: string;
+  internalGapCount: number;
+  irregularIntervalCount: number;
+  malformedSkippedCount: number;
+  contiguousLagCount: number;
+}
+
+export interface AiAnalyticsSummaryDto {
+  junctionId: string;
+  junctionCode: string;
+  junctionName: string;
+  corridor: string | null;
+  predictionHorizon: number;
+  modelName: string;
+  modelType: string;
+  trend: {
+    direction: "increasing" | "decreasing" | "stable";
+    percentChange: number;
+    firstPredictedVehicles: number;
+    lastPredictedVehicles: number;
+    averagePredictedVehicles: number;
+  };
+  peakInterval: {
+    timestamp: string;
+    intervalEnd: string;
+    predictedVehicleCount: number;
+    predictedPCU: number;
+    congestionLevel: string;
+  };
+  highCongestionIntervals: Array<{
+    timestamp: string;
+    intervalEnd: string;
+    predictedVehicleCount: number;
+    congestionLevel: string;
+  }>;
+  dominantCategories: Array<{
+    categoryCode: ApiVehicleCategoryCode;
+    categoryName: string;
+    predictedVehicleCount: number;
+    predictedPcu: number;
+    sharePct: number;
+  }>;
+  historicalComparison: {
+    priorIntervalsUsed: number;
+    recentAverageVehicles: number;
+    recentAveragePcu: number;
+    predictedAverageVehicles: number;
+    deltaVehicles: number;
+  };
+  continuity?: AiPredictionContinuityDto;
+  comparativeJunctionNote?: string | null;
+}
+
+export interface AiPredictRequest {
+  junctionId?: string;
+  junctionIds?: string[];
+  scenarioId?: string;
+  scenarioCode?: string;
+  startTimestamp?: string;
+  horizonMinutes: 15 | 30 | 60 | 120;
+  intervalMinutes?: 15;
+  persist?: boolean;
+  includeExplanation?: boolean;
+}
+
+export interface AiPredictResponse {
+  junctionId: string;
+  junctionCode: string;
+  junctionName: string;
+  predictionOrigin: string;
+  continuity?: AiPredictionContinuityDto;
+  predictionHorizon: 15 | 30 | 60 | 120;
+  intervalMinutes: number;
+  unit: "vehicles";
+  predictions: AiPredictionIntervalItem[];
+  analyticsSummary: AiAnalyticsSummaryDto;
+  explanation: AiExplanationDto | null;
+  model: string;
+  modelVersion: string;
+  modelType: string;
+  storageStatus: string;
+  insertedForecasts: number;
+  dataSource: "synthetic_historical_observations";
+  isSimulationData: true;
+  isPredicted: true;
+}
+
+export interface AiStoredPredictionItem {
+  id: string;
+  junctionId: string;
+  junctionCode: string | null;
+  junctionName: string | null;
+  corridor: string | null;
+  scenarioId: string | null;
+  timestamp: string;
+  intervalEnd: string;
+  horizonMinutes: 15 | 30 | 60 | 120;
+  predictedVehicleCount: number;
+  predictedPCU: number | null;
+  predictedCongestionIndex: number;
+  congestionTier: ApiCongestionLevel;
+  congestionLevel: string;
+  estimatedSpeedKmh: number;
+  confidenceLower: number | null;
+  confidenceUpper: number | null;
+  confidenceScore: number | null;
+  model: string;
+  modelVersion: string;
+  forecastGeneratedAt: string;
+  isPredicted: true;
+  isSimulationData: true;
+  dataSource: "synthetic_historical_observations";
+  categoryBreakdown: Array<{
+    categoryCode: ApiVehicleCategoryCode | null;
+    categoryName: string | null;
+    predictedVehicleCount: number;
+    predictedPcu: number | null;
+  }>;
+}
+
+export interface AiJunctionPredictionsResponse {
+  junction: {
+    id: string;
+    code: string;
+    name: string;
+    corridor: string | null;
+  };
+  source: "stored_predictions" | "on_demand_ml_inference";
+  predictions: AiStoredPredictionItem[];
+  analyticsSummary?: AiAnalyticsSummaryDto;
+}
+
+export interface AiEvaluationMetricsRow {
+  mae: number | null;
+  rmse: number | null;
+  mape: number | null;
+  mapeSampleCount?: number;
+  r2: number | null;
+  foldCount?: number;
+}
+
+export interface AiWalkForwardFoldDto {
+  foldId: string;
+  regimeLabel: string;
+  isValidFold: boolean;
+  exclusionReason: string | null;
+  trainStepRange: string;
+  valStepRange: string;
+  trainSampleCount: number;
+  valSampleCount: number;
+  trainWindow: { start: string; end: string };
+  valWindow: { start: string; end: string };
+  trainRegimeCounts?: Record<string, number>;
+  valRegimeCounts?: Record<string, number>;
+  metrics: Record<string, AiEvaluationMetricsRow>;
+}
+
+export interface AiModelEvaluationDto {
+  modelName: string;
+  modelVersion: string;
+  selectedModelType: string;
+  selectedModelKind: string;
+  trainedAt: string;
+  dataSource: string;
+  datasetSourceDetail: string;
+  isSimulationData: true;
+  datasetSummary: {
+    junction_count: number;
+    observation_count: number;
+    total_vehicles: number;
+    total_pcu: number;
+  };
+  splitStrategy: {
+    method: string;
+    targetFormulation?: string;
+    totalFolds?: number;
+    validFoldsEvaluated?: number;
+    excludedFolds?: string[];
+    exportedArtifactTrainStepRange?: string;
+    exportedArtifactHoldoutStepRange?: string;
+    trainSampleCount: number;
+    testSampleCount: number;
+    trainWindow: { start: string; end: string };
+    testWindow: { start: string; end: string };
+  };
+  featuresUsed: string[];
+  topFeatureImportances: Array<{ feature: string; importance: number }>;
+  walkForwardFolds?: AiWalkForwardFoldDto[];
+  validFoldAverageComparison?: Record<string, AiEvaluationMetricsRow>;
+  allFoldAverageComparison?: Record<string, AiEvaluationMetricsRow>;
+  oneStepTestComparison: Record<string, AiEvaluationMetricsRow>;
+  multiStepHorizonComparison: Record<
+    string,
+    {
+      horizonMinutes: number;
+      steps: number;
+      sampleCount: number;
+      mlModel: AiEvaluationMetricsRow;
+      statisticalBaseline: AiEvaluationMetricsRow;
+      residualAbsMean?: number;
+      residualAbsStd?: number;
+    }
+  >;
+  limitations: string[];
+}

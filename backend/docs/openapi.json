@@ -16,7 +16,8 @@
     { "name": "Reference", "description": "Vehicle categories and junction network metadata (read-only)" },
     { "name": "Simulation", "description": "Simulation scenarios and synthetic traffic generation" },
     { "name": "Analytics", "description": "Historical traffic, congestion, and turning movement analytics (read-only)" },
-    { "name": "Forecasts", "description": "Statistical baseline short-term traffic forecasts and evaluation" }
+    { "name": "Forecasts", "description": "Statistical baseline short-term traffic forecasts and evaluation" },
+    { "name": "AI Predictor", "description": "ML traffic volume prediction, evaluation, and grounded AI explanations" }
   ],
   "paths": {
     "/api/v1/health": {
@@ -467,6 +468,111 @@
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/ai/predict": {
+      "post": {
+        "tags": ["AI Predictor"],
+        "summary": "Generate ML traffic predictions and optional grounded AI explanation",
+        "responses": {
+          "200": {
+            "description": "ML traffic predictions generated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/ai/predictions": {
+      "get": {
+        "tags": ["AI Predictor"],
+        "summary": "List stored ML traffic predictions",
+        "parameters": [
+          { "$ref": "#/components/parameters/JunctionIdQuery" },
+          { "$ref": "#/components/parameters/ScenarioIdQuery" },
+          { "$ref": "#/components/parameters/HorizonMinutesQuery" },
+          { "$ref": "#/components/parameters/ForecastLimitQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored ML prediction list",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/ai/predictions/{junctionId}": {
+      "get": {
+        "tags": ["AI Predictor"],
+        "summary": "Get stored or on-demand ML predictions for a specific active junction",
+        "parameters": [
+          {
+            "name": "junctionId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          { "$ref": "#/components/parameters/HorizonMinutesQuery" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Junction ML predictions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/ai/model/evaluation": {
+      "get": {
+        "tags": ["AI Predictor"],
+        "summary": "Retrieve offline chronological ML evaluation metrics and baseline comparison",
+        "responses": {
+          "200": {
+            "description": "ML model evaluation report",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/explain": {
+      "post": {
+        "tags": ["AI Predictor"],
+        "summary": "Generate a grounded AI explanation for ML prediction analytics",
+        "responses": {
+          "200": {
+            "description": "Grounded traffic prediction explanation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ForecastEnvelope" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
