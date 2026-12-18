@@ -6,12 +6,25 @@ import {
   Car,
   CheckCircle2,
   Database,
+  Gauge,
   Info,
   MapPin,
+  Pause,
   Play,
   RefreshCw,
+  RotateCcw,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import {
   AnalyticsEmptyState,
   AnalyticsErrorState,
@@ -20,22 +33,40 @@ import {
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
+import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import { PulseButton } from "@/components/ui/PulseButton";
 import {
   fetchAnalyticsOverview,
   fetchJunctions,
   fetchSimulationScenarios,
+  fetchTrafficTrends,
   generateSimulation,
   isApiClientError,
 } from "@/lib/api-client";
-import { formatIstRange } from "@/lib/api-mappers";
+import {
+  CATEGORY_VISUAL_META,
+  classifyCongestionLevel,
+  formatIstRange,
+  formatIstTime,
+} from "@/lib/api-mappers";
 import { useApiResource } from "@/lib/use-api-resource";
 import type {
+  ApiTrafficTrendBucket,
   JunctionDto,
   OverviewAnalyticsDto,
   SimulationGenerateResponse,
   SimulationScenarioDto,
 } from "@/types/api";
+import type { VehicleCategoryCode } from "@/types/traffic";
+
+const emptySubscribe = () => () => {};
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
 
 interface LoadedSimulationState {
   scenarios: SimulationScenarioDto[];
@@ -44,6 +75,7 @@ interface LoadedSimulationState {
 }
 
 export function SimulationView() {
+  const isClient = useIsClient();
   const { data: state, error, isLoading, reload } =
     useApiResource<LoadedSimulationState>("simulation-page", async (signal) => {
       const [scenariosRes, junctionsRes, overviewRes] = await Promise.all([
@@ -69,6 +101,61 @@ export function SimulationView() {
     code: string;
     message: string;
   } | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<1 | 2 | 4>(1);
+  const [playbackIndex, setPlaybackIndex] = useState(0);
+
+  const playbackKey = state
+    ? `sim-playback|${targetJunctionId}|${state.overview.totalObservations}`
+    : "sim-playback|idle";
+  const { data: playbackBucketsRaw, error: playbackError } = useApiResource<
+    ApiTrafficTrendBucket[]
+  >(playbackKey, async (signal) => {
+    if (!state || state.overview.totalObservations === 0) return [];
+    const res = await fetchTrafficTrends(
+      {
+        junctionId: targetJunctionId !== "all" ? targetJunctionId : undefined,
+        intervalMinutes: 15,
+        limit: 96,
+      },
+      signal
+    );
+    return res.data.buckets.slice(-48);
+  });
+
+  const playbackBuckets = playbackBucketsRaw ?? [];
+  const clampedPlaybackIndex =
+    playbackBuckets.length > 0
+      ? Math.min(playbackIndex, playbackBuckets.length - 1)
+      : 0;
+
+  useEffect(() => {
+    if (!isPlaying || playbackBuckets.length <= 1) return;
+    if (clampedPlaybackIndex >= playbackBuckets.length - 1) {
+      const pauseTimer = window.setTimeout(() => setIsPlaying(false), 0);
+      return () => window.clearTimeout(pauseTimer);
+    }
+    const timer = window.setTimeout(() => {
+      setPlaybackIndex((prev) =>
+        Math.min(playbackBuckets.length - 1, prev + 1)
+      );
+    }, Math.round(1100 / playbackSpeed));
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, playbackSpeed, clampedPlaybackIndex, playbackBuckets.length]);
+
+  const handleTogglePlay = () => {
+    if (playbackBuckets.length <= 1) return;
+    if (!isPlaying && clampedPlaybackIndex >= playbackBuckets.length - 1) {
+      setPlaybackIndex(0);
+    }
+    setIsPlaying((prev) => !prev);
+  };
+
+  const handleResetPlayback = () => {
+    setIsPlaying(false);
+    setPlaybackIndex(0);
+  };
 
   const resolvedScenarioId =
     scenarioId ||
@@ -348,7 +435,11 @@ export function SimulationView() {
               <select
                 id="sim-junction"
                 value={targetJunctionId}
-                onChange={(e) => setTargetJunctionId(e.target.value)}
+                onChange={(e) => {
+                  setIsPlaying(false);
+                  setPlaybackIndex(0);
+                  setTargetJunctionId(e.target.value);
+                }}
                 className="mt-1 h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827]"
               >
                 <option value="all">
@@ -483,6 +574,319 @@ export function SimulationView() {
             </div>
           ) : null}
         </form>
+      </section>
+
+      {/* Read-Only Client-Side Observation Playback */}
+      <section
+        aria-labelledby="sim-playback-heading"
+        className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs"
+      >
+        <div className="flex flex-col gap-3 border-b border-[#E5E7EB] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="sim-playback-heading"
+                className="text-base font-semibold text-[#111827]"
+              >
+                Simulated Timeline Playback
+              </h2>
+              <Badge tone="neutral">Client-Side Replay &middot; Zero DB Writes</Badge>
+            </div>
+            <p className="mt-1 text-xs text-[#64748B]">
+              Step through up to 48 stored 15-minute intervals returned by{" "}
+              <code className="font-mono">GET /api/v1/analytics/traffic-trends</code>{" "}
+              without mutating PostgreSQL records.
+            </p>
+          </div>
+
+          {playbackBuckets.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <PulseButton
+                type="button"
+                variant="primary"
+                showArrow={false}
+                disabled={playbackBuckets.length <= 1}
+                onClick={handleTogglePlay}
+              >
+                {isPlaying ? (
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
+              </PulseButton>
+
+              <button
+                type="button"
+                onClick={handleResetPlayback}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] hover:border-[#C2410C] hover:bg-[#FFF0E5] hover:text-[#C2410C]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+
+              <div
+                role="group"
+                aria-label="Playback speed"
+                className="inline-flex h-9 rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] p-0.5"
+              >
+                {([1, 2, 4] as const).map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    aria-pressed={playbackSpeed === spd}
+                    onClick={() => setPlaybackSpeed(spd)}
+                    className={`rounded-md px-2.5 text-xs font-semibold transition-colors ${
+                      playbackSpeed === spd
+                        ? "bg-[#171717] text-white shadow-xs"
+                        : "text-[#64748B] hover:text-[#111827]"
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        {playbackError ? (
+          <div className="mt-4">
+            <AnalyticsErrorState
+              title="Unable to load playback timeline"
+              code={playbackError.code}
+              message={playbackError.message}
+              onRetry={reload}
+            />
+          </div>
+        ) : playbackBuckets.length === 0 ? (
+          <div className="mt-4">
+            <AnalyticsEmptyState
+              title="No stored 15-minute observations available for playback"
+              description="Generate a synthetic batch above or initialize demo network observations in Supabase."
+            />
+          </div>
+        ) : (
+          (() => {
+            const activeBucket = playbackBuckets[clampedPlaybackIndex];
+            const congLevel = classifyCongestionLevel(
+              activeBucket.averageCongestionIndex
+            );
+            const chartSeries = playbackBuckets.map((b, idx) => ({
+              labelIst: formatIstTime(b.bucketStart),
+              rangeIst: formatIstRange(b.bucketStart, b.bucketEnd),
+              totalVehicles: b.totalVehicles,
+              isActive: idx === clampedPlaybackIndex,
+            }));
+            const categoryEntries = (
+              Object.keys(CATEGORY_VISUAL_META) as VehicleCategoryCode[]
+            ).map((code) => ({
+              code,
+              label: CATEGORY_VISUAL_META[code].shortName,
+              color: CATEGORY_VISUAL_META[code].color,
+              count: activeBucket.vehicleCategoryTotals[code] ?? 0,
+            }));
+
+            return (
+              <div className="mt-4 space-y-4">
+                {/* Timeline Scrubber */}
+                <div className="flex flex-col gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3 sm:flex-1">
+                    <label
+                      htmlFor="sim-playback-scrubber"
+                      className="shrink-0 text-xs font-semibold text-[#111827]"
+                    >
+                      Step {clampedPlaybackIndex + 1} / {playbackBuckets.length}
+                    </label>
+                    <input
+                      id="sim-playback-scrubber"
+                      type="range"
+                      min={0}
+                      max={Math.max(0, playbackBuckets.length - 1)}
+                      value={clampedPlaybackIndex}
+                      onChange={(e) => {
+                        setIsPlaying(false);
+                        setPlaybackIndex(Number(e.target.value));
+                      }}
+                      className="h-2 w-full cursor-pointer accent-[#FF6B00]"
+                    />
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-[#C2410C] tabular-nums sm:shrink-0">
+                    {formatIstRange(
+                      activeBucket.bucketStart,
+                      activeBucket.bucketEnd
+                    )}
+                  </span>
+                </div>
+
+                {/* Active Step Metrics + Chart */}
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+                  <div className="space-y-3 xl:col-span-5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+                        <span className="text-xs text-[#64748B]">
+                          Interval Vehicles
+                        </span>
+                        <div className="mt-1 font-mono text-lg font-bold text-[#111827] tabular-nums">
+                          {activeBucket.totalVehicles.toLocaleString("en-US")}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+                        <span className="text-xs text-[#64748B]">
+                          Congestion Tier
+                        </span>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <CongestionBadge level={congLevel} />
+                          <span className="font-mono text-xs font-semibold text-[#475569] tabular-nums">
+                            {activeBucket.averageCongestionIndex.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+                        <span className="flex items-center gap-1 text-xs text-[#64748B]">
+                          <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Est. Speed</span>
+                        </span>
+                        <div className="mt-1 font-mono text-sm font-semibold text-[#111827] tabular-nums">
+                          {activeBucket.averageSpeedKmh !== null
+                            ? `${activeBucket.averageSpeedKmh.toFixed(1)} km/h`
+                            : "N/A"}
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+                        <span className="text-xs text-[#64748B]">
+                          Total PCU
+                        </span>
+                        <div className="mt-1 font-mono text-sm font-semibold text-[#111827] tabular-nums">
+                          {activeBucket.totalPcu.toLocaleString("en-US", {
+                            maximumFractionDigits: 1,
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-[#E5E7EB] bg-white p-3">
+                      <div className="mb-2 text-xs font-semibold text-[#111827]">
+                        Active Interval 7-Class Mix
+                      </div>
+                      <div className="space-y-1.5">
+                        {categoryEntries.map((cat) => {
+                          const sharePct =
+                            activeBucket.totalVehicles > 0
+                              ? (cat.count / activeBucket.totalVehicles) * 100
+                              : 0;
+                          return (
+                            <div key={cat.code} className="text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[#475569]">
+                                  {cat.label}
+                                </span>
+                                <span className="font-mono font-medium text-[#111827] tabular-nums">
+                                  {cat.count.toLocaleString("en-US")} (
+                                  {sharePct.toFixed(1)}%)
+                                </span>
+                              </div>
+                              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{
+                                    width: `${Math.min(100, sharePct)}%`,
+                                    backgroundColor: cat.color,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-[#E5E7EB] bg-white p-4 xl:col-span-7">
+                    <div className="mb-2 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#111827]">
+                        Playback Volume Profile (15-min Stored Intervals)
+                      </span>
+                      <span className="font-mono text-[#C2410C]">
+                        Active: {formatIstTime(activeBucket.bucketStart)} IST
+                      </span>
+                    </div>
+                    {!isClient ? (
+                      <AnalyticsLoadingState heightClass="h-[260px]" />
+                    ) : (
+                      <div className="h-[260px] w-full min-w-0">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <AreaChart
+                            data={chartSeries}
+                            margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
+                          >
+                            <defs>
+                              <linearGradient
+                                id="simPlayFill"
+                                x1="0"
+                                y1="0"
+                                x2="0"
+                                y2="1"
+                              >
+                                <stop
+                                  offset="5%"
+                                  stopColor="#FF6B00"
+                                  stopOpacity={0.25}
+                                />
+                                <stop
+                                  offset="95%"
+                                  stopColor="#FF6B00"
+                                  stopOpacity={0.02}
+                                />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              stroke="#E5E7EB"
+                            />
+                            <XAxis
+                              dataKey="labelIst"
+                              tick={{ fontSize: 11, fill: "#64748B" }}
+                              minTickGap={20}
+                            />
+                            <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
+                            <Tooltip
+                              formatter={(val) => [
+                                Number(val ?? 0).toLocaleString("en-US"),
+                                "Observed Vehicles",
+                              ]}
+                              labelFormatter={(_, payload) =>
+                                (
+                                  payload?.[0]?.payload as {
+                                    rangeIst?: string;
+                                  }
+                                )?.rangeIst ?? ""
+                              }
+                            />
+                            <ReferenceLine
+                              x={formatIstTime(activeBucket.bucketStart)}
+                              stroke="#C2410C"
+                              strokeWidth={2}
+                              strokeDasharray="4 2"
+                            />
+                            <Area
+                              type="monotone"
+                              dataKey="totalVehicles"
+                              stroke="#FF6B00"
+                              strokeWidth={2}
+                              fill="url(#simPlayFill)"
+                              isAnimationActive={false}
+                            />
+                          </AreaChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        )}
       </section>
     </div>
   );

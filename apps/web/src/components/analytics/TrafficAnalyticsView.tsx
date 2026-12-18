@@ -1,159 +1,527 @@
 "use client";
 
-import {
-  Activity,
-  AlertTriangle,
-  Car,
-  Gauge,
-  RotateCcw,
-} from "lucide-react";
-import { useMemo, useState, useSyncExternalStore } from "react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Activity, Award, Car, Flame, Info } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CongestionHeatmap } from "@/components/analytics/CongestionHeatmap";
+import { HistoricalFiltersBar } from "@/components/analytics/HistoricalFiltersBar";
+import { HistoricalObservationTable } from "@/components/analytics/HistoricalObservationTable";
+import { HistoricalTrendChart } from "@/components/analytics/HistoricalTrendChart";
+import { JunctionTrendComparisonChart } from "@/components/analytics/JunctionTrendComparisonChart";
+import { PeakHourAnalysisChart } from "@/components/analytics/PeakHourAnalysisChart";
+import { PeriodComparisonAndInsights } from "@/components/analytics/PeriodComparisonAndInsights";
+import { VehicleCategoryTrendsChart } from "@/components/analytics/VehicleCategoryTrendsChart";
 import {
   AnalyticsEmptyState,
   AnalyticsErrorState,
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
 import { KpiCard } from "@/components/dashboard/KpiCard";
-import { TrafficVolumeChart } from "@/components/dashboard/TrafficVolumeChart";
-import { VehicleDistributionChart } from "@/components/dashboard/VehicleDistributionChart";
-import { CongestionDistributionCard } from "@/components/junctions/CongestionDistributionCard";
-import { StaggerGroup, StaggerItem } from "@/components/motion/MotionPrimitives";
+import {
+  RevealSection,
+  StaggerGroup,
+  StaggerItem,
+} from "@/components/motion/MotionPrimitives";
 import { Badge } from "@/components/ui/Badge";
-import { CongestionBadge } from "@/components/ui/CongestionBadge";
 import {
   fetchAnalyticsOverview,
-  fetchCongestionAnalytics,
   fetchJunctions,
   fetchTrafficTrends,
-  fetchVehicleDistribution,
+  fetchVehicleCategories,
+  isApiClientError,
 } from "@/lib/api-client";
+import { mapJunctionDtoToMetadata } from "@/lib/api-mappers";
 import {
-  buildLiveTimeWindowOptions,
-  classifyCongestionLevel,
-  formatIstRange,
-  formatIstTime,
-  mapCategoryDistributionDtos,
-  mapCongestionDistributionItems,
-  mapTrendBucketDto,
-  type LiveTimeWindowId,
-} from "@/lib/api-mappers";
+  addIstDays,
+  buildDynamicHistoricalPresets,
+  buildTrendQueryChunks,
+  computeLiveCongestionHeatmap,
+  computeLiveHistoricalInsights,
+  computeLiveJunctionComparison,
+  computeLiveObservationTable,
+  computeLivePeakHours,
+  computeLivePeriodComparison,
+  mapCategoryDtosToOptions,
+  parseIstDayStartMs,
+  rebucketTrendPointsIst,
+  toIstCalendarDate,
+  validateLiveHistoricalFilters,
+} from "@/lib/historical-api-transforms";
 import { useApiResource } from "@/lib/use-api-resource";
 import type {
-  CongestionAnalyticsDto,
+  ApiTrafficTrendBucket,
   JunctionDto,
-  TrafficTrendsDto,
-  VehicleDistributionDto,
+  OverviewAnalyticsDto,
+  VehicleCategoryDto,
 } from "@/types/api";
+import type {
+  HistoricalAggregationInterval,
+  HistoricalDatePresetId,
+  HistoricalFilterState,
+  VehicleCategoryCode,
+} from "@/types/traffic";
 
-type AnalyticsIntervalOption = 15 | 30 | 60 | 1440;
-
-const emptySubscribe = () => () => {};
-function useIsClient(): boolean {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
+interface BootstrapState {
+  junctions: JunctionDto[];
+  categories: VehicleCategoryDto[];
+  overview: OverviewAnalyticsDto;
 }
 
-interface LoadedTrafficAnalyticsState {
-  junctions: JunctionDto[];
-  trends: TrafficTrendsDto;
-  vehicleDistribution: VehicleDistributionDto;
-  congestion: CongestionAnalyticsDto;
-  datasetBounds: { start: string | null; end: string | null };
+interface LoadedHistoricalSlice {
+  aggregateBuckets: ApiTrafficTrendBucket[];
+  perJunctionBuckets: Array<[string, ApiTrafficTrendBucket[]]>;
+  previousBuckets: ApiTrafficTrendBucket[];
+  hasPrecedingWindowInDataset: boolean;
+  partialBucketsExcluded: number;
+  usedFallbackInterval: boolean;
+  fetchIntervalMinutes: HistoricalAggregationInterval;
+}
+
+async function fetchChunkedTrends(options: {
+  startDateIst: string;
+  endDateIst: string;
+  requestedInterval: HistoricalAggregationInterval;
+  junctionId?: string;
+  signal: AbortSignal;
+}): Promise<{
+  buckets: ApiTrafficTrendBucket[];
+  partialBucketsExcluded: number;
+  usedFallbackInterval: boolean;
+  fetchIntervalMinutes: HistoricalAggregationInterval;
+}> {
+  const { startDateIst, endDateIst, requestedInterval, junctionId, signal } =
+    options;
+
+  // Query 15m or 30m so IST (+05:30) hours and calendar days align cleanly without :30 boundary loss.
+  const primaryInterval: 15 | 30 | 60 | 1440 =
+    requestedInterval === 15 ? 15 : 30;
+
+  const runChunks = async (interval: 15 | 30 | 60 | 1440) => {
+    const chunks = buildTrendQueryChunks(startDateIst, endDateIst, interval);
+    if (chunks.length === 0) {
+      return { buckets: [], partialBucketsExcluded: 0 };
+    }
+    const responses = await Promise.all(
+      chunks.map((c) =>
+        fetchTrafficTrends(
+          {
+            start: c.start,
+            end: c.end,
+            junctionId,
+            intervalMinutes: interval,
+            limit: 1000,
+          },
+          signal
+        )
+      )
+    );
+    const buckets: ApiTrafficTrendBucket[] = [];
+    let partialBucketsExcluded = 0;
+    for (const r of responses) {
+      buckets.push(...r.data.buckets);
+      partialBucketsExcluded += r.data.partialBucketsExcluded;
+    }
+    return { buckets, partialBucketsExcluded };
+  };
+
+  try {
+    const res = await runChunks(primaryInterval);
+    return {
+      ...res,
+      usedFallbackInterval: false,
+      fetchIntervalMinutes: primaryInterval,
+    };
+  } catch (err) {
+    if (
+      isApiClientError(err) &&
+      err.code === "UNSUPPORTED_AGGREGATION_INTERVAL" &&
+      primaryInterval !== requestedInterval
+    ) {
+      const fallbackRes = await runChunks(requestedInterval);
+      return {
+        ...fallbackRes,
+        usedFallbackInterval: true,
+        fetchIntervalMinutes: requestedInterval,
+      };
+    }
+    throw err;
+  }
 }
 
 export function TrafficAnalyticsView() {
-  const isClient = useIsClient();
-  const [junctionId, setJunctionId] = useState<string>("all");
-  const [windowId, setWindowId] = useState<LiveTimeWindowId>("all");
-  const [intervalMinutes, setIntervalMinutes] =
-    useState<AnalyticsIntervalOption>(60);
+  const {
+    data: bootstrap,
+    error: bootstrapError,
+    isLoading: isBootstrapLoading,
+    reload: reloadBootstrap,
+  } = useApiResource<BootstrapState>("historical-bootstrap", async (signal) => {
+    const [junctionsRes, categoriesRes, overviewRes] = await Promise.all([
+      fetchJunctions(signal),
+      fetchVehicleCategories(signal),
+      fetchAnalyticsOverview(undefined, signal),
+    ]);
+    return {
+      junctions: junctionsRes.data,
+      categories: categoriesRes.data,
+      overview: overviewRes.data,
+    };
+  });
 
-  const requestKey = `${junctionId}|${windowId}|${intervalMinutes}`;
-  const { data: state, error, isLoading, reload } =
-    useApiResource<LoadedTrafficAnalyticsState>(requestKey, async (signal) => {
-      const [junctionsRes, overviewRes] = await Promise.all([
-        fetchJunctions(signal),
-        fetchAnalyticsOverview(undefined, signal),
-      ]);
-      const fullBounds = overviewRes.data.datasetRange;
-      const windows = buildLiveTimeWindowOptions(
-        fullBounds.start,
-        fullBounds.end
-      );
-      const selectedWin =
-        windows.find((w) => w.id === windowId) ?? windows[0];
-      const timeParams = {
-        ...(selectedWin.start ? { start: selectedWin.start } : {}),
-        ...(selectedWin.end ? { end: selectedWin.end } : {}),
-      };
-      const scopedJunctionId = junctionId !== "all" ? junctionId : undefined;
-
-      const [trendsRes, vehicleDistRes, congestionRes] = await Promise.all([
-        fetchTrafficTrends(
-          {
-            ...timeParams,
-            junctionId: scopedJunctionId,
-            intervalMinutes,
-          },
-          signal
-        ),
-        fetchVehicleDistribution(
-          { ...timeParams, junctionId: scopedJunctionId },
-          signal
-        ),
-        fetchCongestionAnalytics(
-          {
-            ...timeParams,
-            junctionId: scopedJunctionId,
-            intervalMinutes,
-          },
-          signal
-        ),
-      ]);
-
-      return {
-        junctions: junctionsRes.data,
-        trends: trendsRes.data,
-        vehicleDistribution: vehicleDistRes.data,
-        congestion: congestionRes.data,
-        datasetBounds: fullBounds,
-      };
-    });
-
-  const windowOptions = useMemo(
+  const archiveWindow = useMemo(
     () =>
-      buildLiveTimeWindowOptions(
-        state?.datasetBounds.start ?? null,
-        state?.datasetBounds.end ?? null
+      buildDynamicHistoricalPresets(
+        bootstrap?.overview.datasetRange.start ?? null,
+        bootstrap?.overview.datasetRange.end ?? null
       ),
-    [state?.datasetBounds.start, state?.datasetBounds.end]
+    [
+      bootstrap?.overview.datasetRange.start,
+      bootstrap?.overview.datasetRange.end,
+    ]
   );
 
-  const isDefaultFilters =
-    junctionId === "all" && windowId === "all" && intervalMinutes === 60;
+  const defaultFilters: HistoricalFilterState = useMemo(() => {
+    const preferredPreset =
+      archiveWindow.presets.find((p) => p.id === "last_7_days") ??
+      archiveWindow.presets[0];
+    return {
+      presetId: preferredPreset?.id ?? "custom",
+      startDateIst: preferredPreset?.startDateIst ?? "",
+      endDateIst: preferredPreset?.endDateIst ?? "",
+      junctionId: "all",
+      categoryCode: "all",
+      intervalMinutes: 60,
+      comparisonJunctionIds: (bootstrap?.junctions ?? [])
+        .slice(0, 3)
+        .map((j) => j.id),
+      tableSortBy: "timestamp",
+      tableSortOrder: "desc",
+      tablePage: 1,
+    };
+  }, [archiveWindow.presets, bootstrap?.junctions]);
 
-  const handleResetFilters = () => {
-    setJunctionId("all");
-    setWindowId("all");
-    setIntervalMinutes(60);
+  const [filterOverrides, setFilterOverrides] = useState<
+    Partial<HistoricalFilterState>
+  >({});
+
+  const filters: HistoricalFilterState = useMemo(
+    () => ({
+      ...defaultFilters,
+      ...filterOverrides,
+    }),
+    [defaultFilters, filterOverrides]
+  );
+
+  const updateFilters = (
+    updater: (prev: HistoricalFilterState) => Partial<HistoricalFilterState>
+  ) => {
+    setFilterOverrides((prevOverrides) => ({
+      ...prevOverrides,
+      ...updater({ ...defaultFilters, ...prevOverrides }),
+    }));
   };
 
-  if (isLoading && !state) {
+  const handleResetFilters = () => setFilterOverrides({});
+
+  const validation = useMemo(
+    () => validateLiveHistoricalFilters(filters, bootstrap?.junctions ?? []),
+    [filters, bootstrap?.junctions]
+  );
+
+  const sliceKey =
+    bootstrap && validation.valid && filters.startDateIst && filters.endDateIst
+      ? `${filters.startDateIst}|${filters.endDateIst}|${filters.junctionId}|${filters.intervalMinutes}`
+      : "idle";
+
+  const {
+    data: sliceData,
+    error: sliceError,
+    isLoading: isSliceLoading,
+    isRefreshing: isSliceRefreshing,
+    reload: reloadSlice,
+  } = useApiResource<LoadedHistoricalSlice | null>(sliceKey, async (signal) => {
+    if (sliceKey === "idle" || !bootstrap) return null;
+
+    const junctions = bootstrap.junctions;
+    const scopedJunctions =
+      filters.junctionId !== "all"
+        ? junctions.filter((j) => j.id === filters.junctionId)
+        : junctions;
+    const scopedJunctionId =
+      filters.junctionId !== "all" ? filters.junctionId : undefined;
+
+    const [aggregateRes, ...perJunctionResults] = await Promise.all([
+      fetchChunkedTrends({
+        startDateIst: filters.startDateIst,
+        endDateIst: filters.endDateIst,
+        requestedInterval: filters.intervalMinutes,
+        junctionId: scopedJunctionId,
+        signal,
+      }),
+      ...scopedJunctions.map(async (j) => {
+        const res = await fetchChunkedTrends({
+          startDateIst: filters.startDateIst,
+          endDateIst: filters.endDateIst,
+          requestedInterval: filters.intervalMinutes,
+          junctionId: j.id,
+          signal,
+        });
+        return [j.id, res.buckets] as [string, ApiTrafficTrendBucket[]];
+      }),
+    ]);
+
+    const datasetStartMs = bootstrap.overview.datasetRange.start
+      ? Date.parse(bootstrap.overview.datasetRange.start)
+      : null;
+    const prevStartIst = addIstDays(filters.startDateIst, -validation.daySpan);
+    const prevEndIst = addIstDays(filters.startDateIst, -1);
+    const prevEndExclusiveMs = parseIstDayStartMs(filters.startDateIst);
+    const hasPrecedingWindowInDataset =
+      datasetStartMs !== null &&
+      prevEndExclusiveMs !== null &&
+      prevEndExclusiveMs > datasetStartMs;
+
+    let previousBuckets: ApiTrafficTrendBucket[] = [];
+    if (hasPrecedingWindowInDataset) {
+      const prevRes = await fetchChunkedTrends({
+        startDateIst: prevStartIst,
+        endDateIst: prevEndIst,
+        requestedInterval: filters.intervalMinutes,
+        junctionId: scopedJunctionId,
+        signal,
+      });
+      previousBuckets = prevRes.buckets;
+    }
+
+    return {
+      aggregateBuckets: aggregateRes.buckets,
+      perJunctionBuckets: perJunctionResults,
+      previousBuckets,
+      hasPrecedingWindowInDataset,
+      partialBucketsExcluded: aggregateRes.partialBucketsExcluded,
+      usedFallbackInterval: aggregateRes.usedFallbackInterval,
+      fetchIntervalMinutes: aggregateRes.fetchIntervalMinutes,
+    };
+  });
+
+  const categoryOptions = useMemo(
+    () => mapCategoryDtosToOptions(bootstrap?.categories ?? []),
+    [bootstrap?.categories]
+  );
+
+  const junctionMetadataList = useMemo(
+    () => (bootstrap?.junctions ?? []).map(mapJunctionDtoToMetadata),
+    [bootstrap?.junctions]
+  );
+
+  const computedView = useMemo(() => {
+    if (!bootstrap || !sliceData || !validation.valid) return null;
+
+    const junctions = bootstrap.junctions;
+    const scopedJunctions =
+      filters.junctionId !== "all"
+        ? junctions.filter((j) => j.id === filters.junctionId)
+        : junctions;
+    const perJunctionMap = new Map<string, readonly ApiTrafficTrendBucket[]>(
+      sliceData.perJunctionBuckets
+    );
+
+    const trendPoints = rebucketTrendPointsIst(
+      sliceData.aggregateBuckets,
+      filters.intervalMinutes,
+      filters.categoryCode
+    );
+
+    const totalObservedVehicles = trendPoints.reduce(
+      (sum, p) => sum + p.totalVehicles,
+      0
+    );
+    const nonEmptyBuckets = trendPoints.filter((p) => p.observationCount > 0);
+    const averageVehiclesPerInterval =
+      nonEmptyBuckets.length > 0
+        ? Math.round(totalObservedVehicles / nonEmptyBuckets.length)
+        : 0;
+
+    const observedDates = new Set<string>();
+    for (const pt of nonEmptyBuckets) {
+      const d = toIstCalendarDate(pt.bucketStart);
+      if (d) observedDates.add(d);
+    }
+    const observedDaysCount = observedDates.size;
+
+    const busiestPoint =
+      nonEmptyBuckets.length > 0
+        ? nonEmptyBuckets.reduce((max, pt) =>
+            pt.totalVehicles > max.totalVehicles ? pt : max
+          )
+        : null;
+
+    let highestVolumeJunction: {
+      junctionId: string;
+      code: string;
+      name: string;
+      vehicles: number;
+    } | null = null;
+    for (const j of scopedJunctions) {
+      const jPoints = rebucketTrendPointsIst(
+        perJunctionMap.get(j.id) ?? [],
+        filters.intervalMinutes,
+        filters.categoryCode
+      );
+      const sum = jPoints.reduce((acc, p) => acc + p.totalVehicles, 0);
+      if (
+        sum > 0 &&
+        (!highestVolumeJunction || sum > highestVolumeJunction.vehicles)
+      ) {
+        highestVolumeJunction = {
+          junctionId: j.id,
+          code: j.code,
+          name: j.name,
+          vehicles: sum,
+        };
+      }
+    }
+
+    const peakHours = computeLivePeakHours(
+      sliceData.aggregateBuckets,
+      filters.categoryCode
+    );
+
+    const activeComparisonIds =
+      filters.junctionId !== "all"
+        ? [filters.junctionId]
+        : filters.comparisonJunctionIds.filter((id) =>
+            junctions.some((j) => j.id === id)
+          );
+    const comparisonColumns = computeLiveJunctionComparison(
+      perJunctionMap,
+      filters.intervalMinutes,
+      filters.categoryCode,
+      activeComparisonIds
+    );
+
+    const heatmap = computeLiveCongestionHeatmap(
+      scopedJunctions,
+      perJunctionMap,
+      filters.categoryCode,
+      validation.daySpan
+    );
+
+    const previousPoints = rebucketTrendPointsIst(
+      sliceData.previousBuckets,
+      filters.intervalMinutes,
+      filters.categoryCode
+    );
+    const previousVehicles = previousPoints.reduce(
+      (sum, p) => sum + p.totalVehicles,
+      0
+    );
+
+    const periodComparison = computeLivePeriodComparison({
+      startDateIst: filters.startDateIst,
+      endDateIst: filters.endDateIst,
+      daySpan: validation.daySpan,
+      expectedStepMinutes: filters.intervalMinutes,
+      currentVehicles: totalObservedVehicles,
+      currentBucketsCount: nonEmptyBuckets.length,
+      previousVehicles,
+      previousBucketsCount: previousPoints.filter((p) => p.observationCount > 0)
+        .length,
+      hasPrecedingWindowInDataset: sliceData.hasPrecedingWindowInDataset,
+    });
+
+    const selectedJunction =
+      filters.junctionId !== "all"
+        ? junctions.find((j) => j.id === filters.junctionId) ?? null
+        : null;
+    const selectedScopeLabel = selectedJunction
+      ? `${selectedJunction.name} (${selectedJunction.code})`
+      : `All Demo Junctions (${junctions.length})`;
+
+    const selectedCategoryObj =
+      filters.categoryCode === "all"
+        ? null
+        : categoryOptions.find((c) => c.code === filters.categoryCode) ?? null;
+    const selectedCategoryLabel = selectedCategoryObj
+      ? selectedCategoryObj.name
+      : "All 7 Vehicle Classes";
+
+    const insights = computeLiveHistoricalInsights({
+      totalObservedVehicles,
+      observedDaysCount,
+      peakHours,
+      highestVolumeJunction,
+      comparison: periodComparison,
+      categoryLabel: selectedCategoryLabel,
+    });
+
+    const table = computeLiveObservationTable({
+      junctions: scopedJunctions,
+      perJunctionBuckets: perJunctionMap,
+      intervalMinutes: filters.intervalMinutes,
+      categoryCode: filters.categoryCode,
+      sortBy: filters.tableSortBy,
+      sortOrder: filters.tableSortOrder,
+      page: filters.tablePage,
+    });
+
+    return {
+      summary: {
+        totalObservedVehicles,
+        averageVehiclesPerInterval,
+        intervalCount: nonEmptyBuckets.length,
+        observedDaysCount,
+        busiestPeriodLabel: busiestPoint ? busiestPoint.fullLabelIst : null,
+        busiestPeriodVehicles: busiestPoint ? busiestPoint.totalVehicles : 0,
+        highestVolumeJunction,
+      },
+      trendPoints,
+      peakHours,
+      isSingleDayView: validation.daySpan === 1,
+      comparisonSeries: {
+        columns: comparisonColumns,
+        activeJunctionIds: activeComparisonIds,
+      },
+      heatmap,
+      periodComparison,
+      insights,
+      table,
+      selectedScopeLabel,
+      selectedCategoryLabel,
+    };
+  }, [bootstrap, sliceData, validation, filters, categoryOptions]);
+
+  const isDefaultFilters =
+    filters.presetId === defaultFilters.presetId &&
+    filters.startDateIst === defaultFilters.startDateIst &&
+    filters.endDateIst === defaultFilters.endDateIst &&
+    filters.junctionId === defaultFilters.junctionId &&
+    filters.categoryCode === defaultFilters.categoryCode &&
+    filters.intervalMinutes === defaultFilters.intervalMinutes;
+
+  const handleSelectPreset = (
+    presetId: Exclude<HistoricalDatePresetId, "custom">
+  ) => {
+    const preset = archiveWindow.presets.find((p) => p.id === presetId);
+    if (!preset) return;
+    const daySpan =
+      presetId === "latest_day"
+        ? 1
+        : presetId === "last_7_days"
+          ? 7
+          : 14;
+    updateFilters(() => ({
+      presetId,
+      startDateIst: preset.startDateIst,
+      endDateIst: preset.endDateIst,
+      intervalMinutes: daySpan > 7 ? 1440 : 60,
+      tablePage: 1,
+    }));
+  };
+
+  if (isBootstrapLoading && !bootstrap) {
     return (
       <div className="space-y-6">
         <AnalyticsLoadingState heightClass="h-[92px]" />
+        <AnalyticsLoadingState heightClass="h-[112px]" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <AnalyticsLoadingState heightClass="h-[130px]" />
           <AnalyticsLoadingState heightClass="h-[130px]" />
@@ -165,466 +533,314 @@ export function TrafficAnalyticsView() {
     );
   }
 
-  if (error && !state) {
+  if (bootstrapError && !bootstrap) {
     return (
       <AnalyticsErrorState
-        code={error.code}
-        message={error.message}
-        onRetry={reload}
+        code={bootstrapError.code}
+        message={bootstrapError.message}
+        onRetry={reloadBootstrap}
       />
     );
   }
 
-  if (!state) {
+  if (!bootstrap) {
     return (
       <AnalyticsEmptyState
-        title="No analytics data available"
-        description="No traffic observations matched your selected scope."
+        title="No analytics bootstrap data available"
+        description="Unable to retrieve active junctions or dataset bounds from the Express API."
       />
     );
   }
 
-  const { junctions, trends, vehicleDistribution, congestion } = state;
-  const selectedJunction =
-    junctionId !== "all"
-      ? junctions.find((j) => j.id === junctionId) ?? null
-      : null;
-  const selectedScopeLabel = selectedJunction
-    ? `${selectedJunction.name} (${selectedJunction.code})`
-    : `All Demo Junctions (${junctions.length})`;
+  if (!archiveWindow.availableStartDateIst || !archiveWindow.availableEndDateIst) {
+    return (
+      <AnalyticsEmptyState
+        title="No simulated historical observations stored yet"
+        description="The backend database currently has 0 simulated traffic observations. Run Simulation generation or initialize demo data first."
+      />
+    );
+  }
 
-  const periodRangeIst = formatIstRange(
-    vehicleDistribution.observationPeriod.start ?? state.datasetBounds.start,
-    vehicleDistribution.observationPeriod.end ?? state.datasetBounds.end
-  );
+  const intervalUnitLabel =
+    filters.intervalMinutes === 1440
+      ? "per day"
+      : `per ${filters.intervalMinutes}m`;
 
-  const trendBuckets = trends.buckets.map(mapTrendBucketDto);
-  const totalTrendVehicles = trendBuckets.reduce(
-    (sum, b) => sum + b.totalVehicles,
-    0
-  );
-  const categories = mapCategoryDistributionDtos(vehicleDistribution.categories);
-
-  const speeds = trends.buckets
-    .map((b) => b.averageSpeedKmh)
-    .filter((s): s is number => s !== null && !Number.isNaN(s));
-  const avgSpeedKmh =
-    speeds.length > 0
-      ? speeds.reduce((sum, s) => sum + s, 0) / speeds.length
-      : null;
-
-  const levelDist = congestion.summary.levelDistribution;
-  const congestionDistItems = mapCongestionDistributionItems(levelDist);
-  const totalObsLevels =
-    levelDist.low + levelDist.moderate + levelDist.high + levelDist.severe;
-
-  const congestionChartData = congestion.timeSeries.map((point) => ({
-    labelIst: formatIstTime(point.bucketStart),
-    rangeLabelIst: formatIstRange(point.bucketStart, point.bucketEnd),
-    averageCongestionIndex: point.averageCongestionIndex,
-    maxCongestionIndex: point.maxCongestionIndex,
-    observationCount: point.observationCount,
-  }));
+  const activeError = sliceError ?? bootstrapError;
 
   return (
     <div className="space-y-6">
-      {error ? (
+      {activeError ? (
         <AnalyticsErrorState
-          title="Unable to refresh traffic analytics"
-          code={error.code}
-          message={error.message}
-          onRetry={reload}
+          title="Unable to load historical traffic analytics"
+          code={activeError.code}
+          message={activeError.message}
+          onRetry={sliceError ? reloadSlice : reloadBootstrap}
         />
       ) : null}
 
-      {/* Filter Controls */}
-      <section
-        aria-label="Traffic analytics filters"
-        className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs"
-      >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="ta-junction-select"
-                className="text-xs font-semibold text-[#111827]"
-              >
-                Junction Scope
-              </label>
-              <select
-                id="ta-junction-select"
-                value={junctionId}
-                onChange={(e) => setJunctionId(e.target.value)}
-                className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] focus:border-[#FF6B00] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/20"
-              >
-                <option value="all">
-                  All Demo Junctions ({junctions.length})
-                </option>
-                {junctions.map((j) => (
-                  <option key={j.id} value={j.id}>
-                    {j.name} ({j.code})
-                  </option>
-                ))}
-              </select>
+      {/* Historical Dataset Provenance Banner */}
+      <RevealSection>
+        <section
+          aria-label="Historical dataset notice"
+          className="flex flex-col gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#FED7AA] bg-[#FFF0E5]">
+              <Info className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
             </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="ta-window-select"
-                className="text-xs font-semibold text-[#111827]"
-              >
-                Observation Period
-              </label>
-              <select
-                id="ta-window-select"
-                value={windowId}
-                onChange={(e) =>
-                  setWindowId(e.target.value as LiveTimeWindowId)
-                }
-                className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] focus:border-[#FF6B00] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/20"
-              >
-                {windowOptions.map((win) => (
-                  <option key={win.id} value={win.id}>
-                    {win.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <span
-                id="ta-interval-label"
-                className="text-xs font-semibold text-[#111827]"
-              >
-                Time-Series Granularity
-              </span>
-              <div
-                role="group"
-                aria-labelledby="ta-interval-label"
-                className="grid h-9 grid-cols-4 rounded-lg border border-[#E5E7EB] bg-[#F5F6F8] p-0.5"
-              >
-                {(
-                  [
-                    { value: 15, label: "15m" },
-                    { value: 30, label: "30m" },
-                    { value: 60, label: "60m" },
-                    { value: 1440, label: "Daily" },
-                  ] as const
-                ).map((opt) => {
-                  const selected = intervalMinutes === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setIntervalMinutes(opt.value)}
-                      className={`rounded-md text-xs font-semibold transition-all ${
-                        selected
-                          ? "bg-[#171717] text-white shadow-xs"
-                          : "text-[#64748B] hover:text-[#111827]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={isDefaultFilters}
-            onClick={handleResetFilters}
-            className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition-colors ${
-              isDefaultFilters
-                ? "cursor-not-allowed border-[#E5E7EB] bg-[#F8FAFC] text-[#94A3B8]"
-                : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#C2410C] hover:bg-[#FFF0E5] hover:text-[#C2410C]"
-            }`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset Filters</span>
-          </button>
-        </div>
-      </section>
-
-      {/* KPI Strip */}
-      <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StaggerItem>
-          <KpiCard
-            label="Total Vehicles Observed"
-            value={vehicleDistribution.totalVehicles.toLocaleString("en-US")}
-            unit="vehicles"
-            context={`PCU Equivalent: ${vehicleDistribution.totalPcu.toLocaleString(
-              "en-US",
-              { maximumFractionDigits: 1 }
-            )} · ${periodRangeIst}`}
-            badgeText="Simulated"
-            tone="brand"
-            icon={<Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />}
-          />
-        </StaggerItem>
-
-        <StaggerItem>
-          <KpiCard
-            label="Average Congestion Index"
-            value={
-              congestion.summary.averageCongestionIndex !== null
-                ? congestion.summary.averageCongestionIndex.toFixed(2)
-                : "N/A"
-            }
-            unit={
-              congestion.summary.maxCongestionIndex !== null
-                ? `peak ${congestion.summary.maxCongestionIndex.toFixed(2)}`
-                : ""
-            }
-            context={`Across ${congestion.summary.observationCount.toLocaleString(
-              "en-US"
-            )} interval observations.`}
-            badgeText="Congestion"
-            tone="moderate"
-            icon={
-              <Activity className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-            }
-          />
-        </StaggerItem>
-
-        <StaggerItem>
-          <KpiCard
-            label="Average Corridor Speed"
-            value={avgSpeedKmh !== null ? avgSpeedKmh.toFixed(1) : "N/A"}
-            unit={avgSpeedKmh !== null ? "km/h" : ""}
-            context="Estimated synthetic interval speed derived from capacity utilization."
-            badgeText="Simulated Speed"
-            tone="neutral"
-            icon={<Gauge className="h-4 w-4 text-[#111827]" aria-hidden="true" />}
-          />
-        </StaggerItem>
-
-        <StaggerItem>
-          <KpiCard
-            label="Peak Congestion Node"
-            value={
-              congestion.summary.mostCongestedJunction
-                ? congestion.summary.mostCongestedJunction.averageCongestionIndex.toFixed(
-                    2
-                  )
-                : "N/A"
-            }
-            unit="avg idx"
-            context={
-              congestion.summary.mostCongestedJunction
-                ? `${congestion.summary.mostCongestedJunction.junctionName} (${congestion.summary.mostCongestedJunction.junctionCode})`
-                : "No observations in current filter scope."
-            }
-            badgeText="Hotspot"
-            tone="high"
-            icon={
-              <AlertTriangle
-                className="h-4 w-4 text-[#DC2626]"
-                aria-hidden="true"
-              />
-            }
-          />
-        </StaggerItem>
-      </StaggerGroup>
-
-      {/* Volume Trends + 7-Class Distribution */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="xl:col-span-8">
-          <TrafficVolumeChart
-            buckets={trendBuckets}
-            intervalMinutes={intervalMinutes === 1440 ? 60 : intervalMinutes}
-            selectedScopeLabel={selectedScopeLabel}
-            totalReconciledVehicles={totalTrendVehicles}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-        <div className="xl:col-span-4">
-          <VehicleDistributionChart
-            categories={categories}
-            totalVehicles={vehicleDistribution.totalVehicles}
-            observationPeriodLabel={periodRangeIst}
-            onResetFilters={handleResetFilters}
-          />
-        </div>
-      </section>
-
-      {/* Congestion Time-Series & Observation Tier Breakdown */}
-      <section className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs xl:col-span-8">
-          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold tracking-tight text-[#111827]">
-                  Congestion Index Timeline
-                </h3>
-                <Badge tone="high">Avg &amp; Max Index</Badge>
+                <span className="text-sm font-semibold text-[#111827]">
+                  Simulated Historical Observation Archive
+                </span>
+                <Badge tone="brand">
+                  {archiveWindow.availableStartDateIst} to{" "}
+                  {archiveWindow.availableEndDateIst} IST
+                </Badge>
+                <Badge tone="neutral">Express + PostgreSQL</Badge>
               </div>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Thresholds: Low &lt; 0.50 &middot; Moderate 0.50–0.79 &middot;
-                High 0.80–0.99 &middot; Severe &ge; 1.00
+              <p className="mt-1 text-xs leading-relaxed text-[#64748B]">
+                All metrics are aggregated from synthetic simulated observations
+                stored in Supabase PostgreSQL via Express REST endpoints — not
+                live CCTV or official authority telemetry.
               </p>
             </div>
-            {trends.partialBucketsExcluded > 0 ? (
-              <Badge tone="neutral">
-                {trends.partialBucketsExcluded} partial bucket excluded
-              </Badge>
-            ) : null}
           </div>
+          <span className="font-mono text-xs text-[#64748B] tabular-nums sm:shrink-0">
+            Selected: {filters.startDateIst} to {filters.endDateIst}
+            {isSliceRefreshing ? " · Updating..." : ""}
+          </span>
+        </section>
+      </RevealSection>
 
-          <div className="mt-4">
-            {congestionChartData.length === 0 ? (
-              <AnalyticsEmptyState
-                title="No congestion time-series buckets"
-                description="Try selecting a wider observation window or smaller interval."
+      {/* Historical Filter Bar */}
+      <HistoricalFiltersBar
+        junctions={junctionMetadataList}
+        availableStartDateIst={archiveWindow.availableStartDateIst}
+        availableEndDateIst={archiveWindow.availableEndDateIst}
+        datePresets={archiveWindow.presets}
+        categories={categoryOptions}
+        filters={filters}
+        validation={validation}
+        isDefaultFilters={isDefaultFilters}
+        onSelectPreset={handleSelectPreset}
+        onChangeStartDate={(startDateIst) =>
+          updateFilters(() => ({
+            presetId: "custom",
+            startDateIst,
+            tablePage: 1,
+          }))
+        }
+        onChangeEndDate={(endDateIst) =>
+          updateFilters(() => ({
+            presetId: "custom",
+            endDateIst,
+            tablePage: 1,
+          }))
+        }
+        onChangeJunction={(junctionId) =>
+          updateFilters(() => ({ junctionId, tablePage: 1 }))
+        }
+        onChangeCategory={(categoryCode: "all" | VehicleCategoryCode) =>
+          updateFilters(() => ({ categoryCode, tablePage: 1 }))
+        }
+        onChangeInterval={(intervalMinutes: HistoricalAggregationInterval) =>
+          updateFilters(() => ({ intervalMinutes, tablePage: 1 }))
+        }
+        onReset={handleResetFilters}
+      />
+
+      {!validation.valid ? null : isSliceLoading && !computedView ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <AnalyticsLoadingState heightClass="h-[130px]" />
+            <AnalyticsLoadingState heightClass="h-[130px]" />
+            <AnalyticsLoadingState heightClass="h-[130px]" />
+            <AnalyticsLoadingState heightClass="h-[130px]" />
+          </div>
+          <AnalyticsLoadingState heightClass="h-[340px]" />
+        </div>
+      ) : computedView ? (
+        <>
+          {/* Four Historical Summary KPI Cards */}
+          <StaggerGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StaggerItem>
+              <KpiCard
+                label="Total Observed Vehicles"
+                value={computedView.summary.totalObservedVehicles.toLocaleString(
+                  "en-US"
+                )}
+                unit="vehicles"
+                context={`${computedView.selectedScopeLabel} · ${computedView.selectedCategoryLabel}`}
+                badgeText="Simulated"
+                tone="brand"
+                icon={
+                  <Car className="h-4 w-4 text-[#C2410C]" aria-hidden="true" />
+                }
+              />
+            </StaggerItem>
+
+            <StaggerItem>
+              <KpiCard
+                label="Average per Interval"
+                value={computedView.summary.averageVehiclesPerInterval.toLocaleString(
+                  "en-US"
+                )}
+                unit={intervalUnitLabel}
+                context={`Computed across ${computedView.summary.intervalCount} non-empty buckets (${computedView.summary.observedDaysCount} days).`}
+                badgeText="Aggregated"
+                tone="neutral"
+                icon={
+                  <Activity
+                    className="h-4 w-4 text-[#111827]"
+                    aria-hidden="true"
+                  />
+                }
+              />
+            </StaggerItem>
+
+            <StaggerItem>
+              <KpiCard
+                label="Busiest Observed Period"
+                value={computedView.summary.busiestPeriodVehicles.toLocaleString(
+                  "en-US"
+                )}
+                unit="vehicles"
+                context={
+                  computedView.summary.busiestPeriodLabel ??
+                  "No peak period in current selection."
+                }
+                badgeText="Peak Bucket"
+                tone="brand"
+                icon={
+                  <Flame
+                    className="h-4 w-4 text-[#C2410C]"
+                    aria-hidden="true"
+                  />
+                }
+              />
+            </StaggerItem>
+
+            <StaggerItem>
+              <KpiCard
+                label="Highest-Volume Junction"
+                value={
+                  computedView.summary.highestVolumeJunction
+                    ? computedView.summary.highestVolumeJunction.vehicles.toLocaleString(
+                        "en-US"
+                      )
+                    : "0"
+                }
+                unit="vehicles"
+                context={
+                  computedView.summary.highestVolumeJunction
+                    ? `${computedView.summary.highestVolumeJunction.name} (${computedView.summary.highestVolumeJunction.code})`
+                    : "No junction observations in selection."
+                }
+                badgeText="Top Volume"
+                tone="neutral"
+                icon={
+                  <Award
+                    className="h-4 w-4 text-[#111827]"
+                    aria-hidden="true"
+                  />
+                }
+              />
+            </StaggerItem>
+          </StaggerGroup>
+
+          {/* Primary Historical Trend Chart */}
+          <HistoricalTrendChart
+            points={computedView.trendPoints}
+            intervalMinutes={filters.intervalMinutes}
+            scopeLabel={computedView.selectedScopeLabel}
+            categoryLabel={computedView.selectedCategoryLabel}
+            totalObservedVehicles={computedView.summary.totalObservedVehicles}
+            onResetFilters={handleResetFilters}
+          />
+
+          {/* Peak-Hour Analysis & Vehicle Category Trends */}
+          <section
+            aria-label="Peak hour and vehicle composition trends"
+            className="grid grid-cols-1 gap-4 xl:grid-cols-12"
+          >
+            <div className="xl:col-span-5">
+              <PeakHourAnalysisChart
+                hours={computedView.peakHours}
+                isSingleDayView={computedView.isSingleDayView}
+                scopeLabel={computedView.selectedScopeLabel}
                 onResetFilters={handleResetFilters}
               />
-            ) : !isClient ? (
-              <AnalyticsLoadingState heightClass="h-[260px]" />
-            ) : (
-              <div className="h-[260px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={congestionChartData}
-                    margin={{ top: 10, right: 12, left: 0, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="congFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#DC2626" stopOpacity={0.22} />
-                        <stop offset="95%" stopColor="#DC2626" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                    <XAxis
-                      dataKey="labelIst"
-                      tick={{ fontSize: 11, fill: "#64748B" }}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#64748B" }}
-                      domain={[0, "auto"]}
-                    />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (!active || !payload || payload.length === 0) {
-                          return null;
-                        }
-                        const d = payload[0].payload as (typeof congestionChartData)[number];
-                        return (
-                          <div className="rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs shadow-md">
-                            <div className="font-semibold text-[#111827]">
-                              {d.rangeLabelIst}
-                            </div>
-                            <div className="mt-1.5 flex justify-between gap-4">
-                              <span className="text-[#64748B]">Avg Index</span>
-                              <span className="font-mono font-bold text-[#DC2626]">
-                                {d.averageCongestionIndex.toFixed(2)}
-                              </span>
-                            </div>
-                            <div className="mt-1 flex justify-between gap-4">
-                              <span className="text-[#64748B]">Peak Index</span>
-                              <span className="font-mono font-semibold text-[#111827]">
-                                {d.maxCongestionIndex.toFixed(2)}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="averageCongestionIndex"
-                      stroke="#DC2626"
-                      strokeWidth={2}
-                      fill="url(#congFill)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
-        </div>
+            </div>
+            <div className="xl:col-span-7">
+              <VehicleCategoryTrendsChart
+                points={computedView.trendPoints}
+                selectedCategory={filters.categoryCode}
+                categories={categoryOptions}
+                totalObservedVehicles={
+                  computedView.summary.totalObservedVehicles
+                }
+                onResetFilters={handleResetFilters}
+              />
+            </div>
+          </section>
 
-        <div className="xl:col-span-4">
-          <CongestionDistributionCard
-            items={congestionDistItems}
-            totalJunctions={totalObsLevels}
-            observationPeriodLabel={periodRangeIst}
+          {/* Junction Trend Comparison */}
+          <JunctionTrendComparisonChart
+            junctions={junctionMetadataList}
+            columns={computedView.comparisonSeries.columns}
+            activeJunctionIds={computedView.comparisonSeries.activeJunctionIds}
+            isSingleJunctionScope={filters.junctionId !== "all"}
+            onToggleComparisonJunction={(jId) =>
+              updateFilters((prev) => {
+                const exists = prev.comparisonJunctionIds.includes(jId);
+                const nextIds = exists
+                  ? prev.comparisonJunctionIds.filter((x) => x !== jId)
+                  : [...prev.comparisonJunctionIds, jId];
+                return { comparisonJunctionIds: nextIds };
+              })
+            }
+            onResetFilters={handleResetFilters}
           />
-        </div>
-      </section>
 
-      {/* Junction Congestion Breakdown Table */}
-      <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-semibold tracking-tight text-[#111827]">
-              Junction-Wise Congestion Matrix
-            </h3>
-            <p className="mt-1 text-xs text-[#64748B]">
-              Interval severity counts and average vs. peak congestion ratios by junction
-            </p>
-          </div>
-          <Badge tone="neutral">{congestion.junctionSummaries.length} junctions</Badge>
-        </div>
+          {/* Congestion History Heatmap */}
+          <CongestionHeatmap
+            columns={computedView.heatmap.columns}
+            rows={computedView.heatmap.rows}
+            hasCongestionData={computedView.heatmap.hasCongestionData}
+            onResetFilters={handleResetFilters}
+          />
 
-        {congestion.junctionSummaries.length === 0 ? (
-          <div className="mt-4">
-            <AnalyticsEmptyState
-              title="No junction congestion rows"
-              description="Adjust filters or generate simulated observations first."
-              onResetFilters={handleResetFilters}
-            />
-          </div>
-        ) : (
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E7EB] text-xs font-semibold text-[#64748B]">
-                  <th className="pb-2.5 pr-3">Junction</th>
-                  <th className="pb-2.5 pr-3 text-right">Observations</th>
-                  <th className="pb-2.5 pr-3 text-right">Avg Index</th>
-                  <th className="pb-2.5 pr-3">Avg Level</th>
-                  <th className="pb-2.5 pr-3 text-right">Peak Index</th>
-                  <th className="pb-2.5 text-right">L / M / H / S Intervals</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E7EB]">
-                {congestion.junctionSummaries.map((row) => (
-                  <tr key={row.junctionId} className="hover:bg-[#F8FAFC]">
-                    <td className="py-2.5 pr-3">
-                      <div className="font-semibold text-[#111827]">
-                        {row.junctionName}
-                      </div>
-                      <div className="font-mono text-xs text-[#64748B]">
-                        {row.junctionCode} &middot; {row.corridor ?? "Demo Corridor"}
-                      </div>
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                      {row.observationCount}
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono font-semibold tabular-nums">
-                      {row.averageCongestionIndex.toFixed(2)}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <CongestionBadge
-                        level={classifyCongestionLevel(row.averageCongestionIndex)}
-                      />
-                    </td>
-                    <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                      {row.maxCongestionIndex.toFixed(2)}
-                    </td>
-                    <td className="py-2.5 text-right font-mono text-xs tabular-nums text-[#475569]">
-                      {row.levelDistribution.low} / {row.levelDistribution.moderate} /{" "}
-                      {row.levelDistribution.high} / {row.levelDistribution.severe}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          {/* Period Comparison & Deterministic Summary Insights */}
+          <PeriodComparisonAndInsights
+            comparison={computedView.periodComparison}
+            insights={computedView.insights}
+          />
+
+          {/* Detailed Historical Observation Bucket Table */}
+          <HistoricalObservationTable
+            rows={computedView.table.rows}
+            totalRows={computedView.table.totalRows}
+            currentPage={computedView.table.currentPage}
+            totalPages={computedView.table.totalPages}
+            sortBy={filters.tableSortBy}
+            sortOrder={filters.tableSortOrder}
+            onToggleSort={(col) =>
+              updateFilters((prev) => ({
+                tableSortBy: col,
+                tableSortOrder:
+                  prev.tableSortBy === col && prev.tableSortOrder === "desc"
+                    ? "asc"
+                    : "desc",
+                tablePage: 1,
+              }))
+            }
+            onChangePage={(tablePage) => updateFilters(() => ({ tablePage }))}
+            onResetFilters={handleResetFilters}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

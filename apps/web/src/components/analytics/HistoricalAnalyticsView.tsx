@@ -131,6 +131,7 @@ export function HistoricalAnalyticsView({
         junctions={archive.junctions}
         availableStartDateIst={archive.availableStartDateIst}
         availableEndDateIst={archive.availableEndDateIst}
+        datePresets={HISTORICAL_DATE_PRESETS}
         filters={filters}
         validation={view.validation}
         isDefaultFilters={isDefaultFilters}

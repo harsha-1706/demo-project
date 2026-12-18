@@ -1,6 +1,23 @@
 # TrafficPulse Frontend Progress
 
-> **Checkpoint (`FE-04`):** `FE-01` through `FE-04` implemented on `nihal-frontend` (synchronized with `origin/develop` `0a75539`), with `Traffic Analytics` (`/analytics`) active in the sidebar and verified via TypeScript, ESLint, production build, and reconciliation tests.
+> **Checkpoint (`FE-04R / FE-05R / FE-07R`):** Synchronized `nihal-frontend` with Express REST API integration (`05269f2`) + port-`3100` CORS fix (`4445729`), reconciled full FE-04 historical analytics onto live API endpoints in `/analytics`, restored `Team TRINETRA-X · YUGMORA 2026` branding, added read-only client playback in `/simulation`, refined `/forecasting` confidence bands/scores/pagination, and verified via TypeScript, ESLint, production build, `63/63` backend tests, live Express `503`/CORS checks, and isolated Edge CDP browser QA.
+
+## Stage FE-04R / FE-05R / FE-07R — Historical Analytics Reconciliation, Branding & Refinement
+
+- **Objective:** Reconcile Harsha's live REST API integration (`05269f2`) and port-`3100` CORS fix (`4445729`) with all FE-04 historical analytics features, Team TRINETRA-X branding, read-only Simulation playback, and Forecasting UX polish.
+- **Historical Analytics Reconciliation (`/analytics` — `TrafficAnalyticsView.tsx`, `src/lib/historical-api-transforms.ts`):**
+  - Preserved centralized `api-client.ts`, `types/api.ts`, `api-mappers.ts`, and `use-api-resource.ts` with zero legacy fixture imports in active `/analytics` components.
+  - Restored dataset-anchored dynamic presets, custom IST start/end date inputs (`<= 31` days, `end >= start`), 7-class vehicle category filtering, 4 Historical KPI cards, IST-aligned chunked trend re-bucketing (`15m`/`30m`/`60m`/`1440m` avoiding UTC/IST boundary drops), Peak-Hour Analysis, Vehicle Category Trends, Junction Trend Comparison, Congestion History Heatmap, Equivalent Period Comparison (`>= 50%` coverage guard), deterministic summary insights, and paginated Observation Bucket Table (`12` rows/page).
+  - **API Support Note:** Pagination over historical buckets uses client-side slicing of chunked `GET /api/v1/analytics/traffic-trends` responses (`limit <= 1000` per chunk); dedicated server-side paginated raw-observation listing (`GET /api/v1/analytics/observations`) remains an optional future backend optimization.
+- **Branding Restoration (`Sidebar.tsx`, `app/layout.tsx`):** Restored `Team TRINETRA-X · YUGMORA 2026` footer attribution and metadata description.
+- **Simulation Refinement (`/simulation` — `SimulationView.tsx`):** Preserved `POST /api/v1/simulation/generate` and `409` duplicate protection; added read-only **Simulated Timeline Playback** (`Play`/`Pause`, `Reset`, `1x`/`2x`/`4x` speed, timeline scrubber, active step 7-class breakdown & chart) backed strictly by `GET /api/v1/analytics/traffic-trends` with zero DB writes.
+- **Forecasting Refinement (`/forecasting` — `ForecastingView.tsx`):** Added shaded `confidenceLower`–`confidenceUpper` band overlay on `ComposedChart`, `confidenceScore` (`%`) column and inspector field, 10-row table pagination, and explicit `Insufficient Data` backtest callout.
+- **QA & Known Environment Limitations:**
+  - Frontend `tsc --noEmit` (`0`), `eslint` (`0`), `next build` (`0`), and backend `node --test` (`63/63`) passed.
+  - Verified actual frontend (`localhost:3100`) -> actual Express backend (`localhost:5000`) CORS headers (`Access-Control-Allow-Origin: http://localhost:3100`, disallowed origin -> `null`), `200 /api/v1/health`, `503 DATABASE_NOT_CONFIGURED` error/retry states, empty-DB states, reduced-motion visibility, and interactive/responsive Edge CDP browser checks across `1920`, `1536`, `1440`, `1280`, `1024`, `768`, and `390px` (with mobile drawer).
+  - **Unresolved Local Environment Item:** No local `backend/.env` with `SUPABASE_SERVICE_ROLE_KEY` is configured on this workstation, so live Supabase-populated rows were not queried directly from Express (interactive data-rendered charts/tables were verified via isolated Edge CDP `Fetch` test-harness payloads aligned to OpenAPI DTOs).
+
+---
 
 ## Development Increment
 

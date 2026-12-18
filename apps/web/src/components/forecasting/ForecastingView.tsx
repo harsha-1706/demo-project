@@ -3,6 +3,8 @@
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   Info,
   Sparkles,
@@ -10,10 +12,11 @@ import {
 } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
   Legend,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -99,6 +102,7 @@ export function ForecastingView() {
   const [inspectedForecast, setInspectedForecast] =
     useState<ForecastRecordDto | null>(null);
   const [isInspecting, setIsInspecting] = useState(false);
+  const [tablePage, setTablePage] = useState(1);
 
   const requestKey = `${selectedJunctionId}|${horizonFilter}`;
   const { data: state, error, isLoading, reload } =
@@ -223,6 +227,8 @@ export function ForecastingView() {
         rangeIst: string;
         observedVehicles: number | null;
         predictedVehicles: number | null;
+        confidenceBand: [number, number] | null;
+        confidenceScoreAvg: number | null;
       }
     >();
 
@@ -234,6 +240,8 @@ export function ForecastingView() {
         rangeIst: formatIstRange(obs.bucketStart, obs.bucketEnd),
         observedVehicles: obs.totalVehicles,
         predictedVehicles: null,
+        confidenceBand: null,
+        confidenceScoreAvg: null,
       });
     }
 
@@ -250,24 +258,56 @@ export function ForecastingView() {
       );
       const aggByStart = new Map<
         string,
-        { start: string; end: string; sum: number }
+        {
+          start: string;
+          end: string;
+          sum: number;
+          lowerSum: number;
+          upperSum: number;
+          hasBand: boolean;
+          scoreSum: number;
+          scoreCount: number;
+        }
       >();
       for (const f of latestForecasts) {
+        const hasBothBounds =
+          f.confidenceLower !== null && f.confidenceUpper !== null;
         const cur = aggByStart.get(f.targetIntervalStart);
         if (cur) {
           cur.sum += f.predictedVehicleCount;
+          if (hasBothBounds) {
+            cur.lowerSum += f.confidenceLower ?? 0;
+            cur.upperSum += f.confidenceUpper ?? 0;
+            cur.hasBand = true;
+          }
+          if (f.confidenceScore !== null) {
+            cur.scoreSum += f.confidenceScore;
+            cur.scoreCount += 1;
+          }
         } else {
           aggByStart.set(f.targetIntervalStart, {
             start: f.targetIntervalStart,
             end: f.targetIntervalEnd,
             sum: f.predictedVehicleCount,
+            lowerSum: hasBothBounds ? (f.confidenceLower ?? 0) : 0,
+            upperSum: hasBothBounds ? (f.confidenceUpper ?? 0) : 0,
+            hasBand: hasBothBounds,
+            scoreSum: f.confidenceScore ?? 0,
+            scoreCount: f.confidenceScore !== null ? 1 : 0,
           });
         }
       }
       for (const [startIso, val] of aggByStart.entries()) {
         const existing = byInterval.get(startIso);
+        const band: [number, number] | null = val.hasBand
+          ? [val.lowerSum, val.upperSum]
+          : null;
+        const avgScore =
+          val.scoreCount > 0 ? val.scoreSum / val.scoreCount : null;
         if (existing) {
           existing.predictedVehicles = val.sum;
+          existing.confidenceBand = band;
+          existing.confidenceScoreAvg = avgScore;
         } else {
           byInterval.set(startIso, {
             intervalStart: startIso,
@@ -275,6 +315,8 @@ export function ForecastingView() {
             rangeIst: formatIstRange(val.start, val.end),
             observedVehicles: null,
             predictedVehicles: val.sum,
+            confidenceBand: band,
+            confidenceScoreAvg: avgScore,
           });
         }
       }
@@ -366,7 +408,10 @@ export function ForecastingView() {
               <select
                 id="fc-junction-select"
                 value={selectedJunctionId}
-                onChange={(e) => setSelectedJunctionId(e.target.value)}
+                onChange={(e) => {
+                  setTablePage(1);
+                  setSelectedJunctionId(e.target.value);
+                }}
                 className="mt-1 h-9 w-full rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] focus:border-[#7C3AED] focus:bg-white focus:outline-none"
               >
                 <option value="all">
@@ -391,7 +436,10 @@ export function ForecastingView() {
                     <button
                       key={String(h)}
                       type="button"
-                      onClick={() => setHorizonFilter(h)}
+                      onClick={() => {
+                        setTablePage(1);
+                        setHorizonFilter(h);
+                      }}
                       className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
                         active
                           ? "bg-[#7C3AED] text-white shadow-xs"
@@ -654,6 +702,25 @@ export function ForecastingView() {
         </StaggerItem>
       </StaggerGroup>
 
+      {evalMetrics.status !== "evaluated" ? (
+        <section
+          aria-label="Forecast backtest availability notice"
+          className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 text-xs text-[#475569]"
+        >
+          <Info
+            className="mt-0.5 h-4 w-4 shrink-0 text-[#6D28D9]"
+            aria-hidden="true"
+          />
+          <div>
+            <span className="font-semibold text-[#111827]">
+              Accuracy Evaluation Pending Overlapping Observations:
+            </span>{" "}
+            {evalMetrics.note ??
+              "Stored forecasts target timestamps without matching actual simulated intervals. MAE, RMSE, and MAPE remain N/A rather than fabricated—select 'Use Midpoint (Backtest)' above to generate an evaluable backtest batch."}
+          </div>
+        </section>
+      ) : null}
+
       {/* Observed vs Predicted Chart */}
       <section className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -662,11 +729,12 @@ export function ForecastingView() {
               Simulated Observations vs. Predicted Traffic Volume
             </h3>
             <p className="mt-1 text-xs text-[#64748B]">
-              Solid orange shows simulated observations; dashed violet shows
-              statistical predictions for the latest forecast batch
+              Solid orange shows recent simulated observations; dashed violet
+              shows statistical predictions with shaded confidence bounds for the
+              latest forecast batch
             </p>
           </div>
-          <Badge tone="forecast">Predicted Overlay</Badge>
+          <Badge tone="forecast">Predicted + Confidence Band</Badge>
         </div>
 
         <div className="mt-4">
@@ -680,7 +748,7 @@ export function ForecastingView() {
           ) : (
             <div className="h-[300px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart
+                <ComposedChart
                   data={combinedChartData}
                   margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
                 >
@@ -688,8 +756,12 @@ export function ForecastingView() {
                   <XAxis
                     dataKey="labelIst"
                     tick={{ fontSize: 11, fill: "#64748B" }}
+                    minTickGap={22}
                   />
-                  <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#64748B" }}
+                    tickFormatter={(v: number) => v.toLocaleString("en-US")}
+                  />
                   <Tooltip
                     content={({ active, payload }) => {
                       if (!active || !payload || payload.length === 0) {
@@ -697,7 +769,7 @@ export function ForecastingView() {
                       }
                       const d = payload[0].payload as (typeof combinedChartData)[number];
                       return (
-                        <div className="rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs shadow-md">
+                        <div className="min-w-[220px] rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs shadow-md">
                           <div className="font-semibold text-[#111827]">
                             {d.rangeIst}
                           </div>
@@ -721,11 +793,41 @@ export function ForecastingView() {
                               </span>
                             </div>
                           ) : null}
+                          {d.confidenceBand !== null ? (
+                            <div className="mt-1 flex justify-between gap-4">
+                              <span className="text-[#64748B]">
+                                Confidence Band
+                              </span>
+                              <span className="font-mono font-medium text-[#4C1D95]">
+                                {d.confidenceBand[0].toLocaleString("en-US")} –{" "}
+                                {d.confidenceBand[1].toLocaleString("en-US")}
+                              </span>
+                            </div>
+                          ) : null}
+                          {d.confidenceScoreAvg !== null ? (
+                            <div className="mt-1 flex justify-between gap-4">
+                              <span className="text-[#64748B]">
+                                Avg Confidence Score
+                              </span>
+                              <span className="font-mono font-medium text-[#111827]">
+                                {Math.round(d.confidenceScoreAvg * 100)}%
+                              </span>
+                            </div>
+                          ) : null}
                         </div>
                       );
                     }}
                   />
                   <Legend />
+                  <Area
+                    type="monotone"
+                    dataKey="confidenceBand"
+                    name="Confidence Band"
+                    fill="#7C3AED"
+                    fillOpacity={0.14}
+                    stroke="none"
+                    connectNulls={false}
+                  />
                   <Line
                     type="monotone"
                     dataKey="observedVehicles"
@@ -745,7 +847,7 @@ export function ForecastingView() {
                     dot={{ r: 3, fill: "#7C3AED" }}
                     connectNulls={false}
                   />
-                </LineChart>
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           )}
@@ -776,64 +878,123 @@ export function ForecastingView() {
               />
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[#E5E7EB] text-xs font-semibold text-[#64748B]">
-                    <th className="pb-2.5 pr-3">Target Window (IST)</th>
-                    <th className="pb-2.5 pr-3">Junction</th>
-                    <th className="pb-2.5 pr-3 text-right">Horizon</th>
-                    <th className="pb-2.5 pr-3 text-right">Predicted Vehicles</th>
-                    <th className="pb-2.5 pr-3">Congestion</th>
-                    <th className="pb-2.5 text-right">Inspect</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E5E7EB]">
-                  {forecasts.slice(0, 20).map((f) => (
-                    <tr
-                      key={f.id}
-                      className={`hover:bg-[#F8FAFC] ${
-                        activeInspect?.id === f.id ? "bg-[#F5F3FF]/60" : ""
-                      }`}
-                    >
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[#111827]">
-                        {formatIstRange(
-                          f.targetIntervalStart,
-                          f.targetIntervalEnd
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <div className="font-medium text-[#111827]">
-                          {f.junctionName ?? f.junctionId}
-                        </div>
-                        <div className="font-mono text-xs text-[#64748B]">
-                          {f.junctionCode ?? ""}
-                        </div>
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-mono text-xs">
-                        {f.horizonMinutes}m
-                      </td>
-                      <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[#6D28D9]">
-                        {f.predictedVehicleCount.toLocaleString("en-US")}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <CongestionBadge level={f.predictedCongestionLevel} />
-                      </td>
-                      <td className="py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void handleInspectForecast(f.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#111827] hover:border-[#7C3AED] hover:text-[#6D28D9]"
-                        >
-                          <Eye className="h-3 w-3" aria-hidden="true" />
-                          <span>Details</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            (() => {
+              const pageSize = 10;
+              const totalPages = Math.max(
+                1,
+                Math.ceil(forecasts.length / pageSize)
+              );
+              const safePage = Math.min(Math.max(1, tablePage), totalPages);
+              const startIdx = (safePage - 1) * pageSize;
+              const pagedForecasts = forecasts.slice(
+                startIdx,
+                startIdx + pageSize
+              );
+
+              return (
+                <>
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-[#E5E7EB] text-xs font-semibold text-[#64748B]">
+                          <th className="pb-2.5 pr-3">Target Window (IST)</th>
+                          <th className="pb-2.5 pr-3">Junction</th>
+                          <th className="pb-2.5 pr-3 text-right">Horizon</th>
+                          <th className="pb-2.5 pr-3 text-right">
+                            Predicted Vehicles
+                          </th>
+                          <th className="hidden pb-2.5 pr-3 text-right sm:table-cell">
+                            Confidence
+                          </th>
+                          <th className="pb-2.5 pr-3">Congestion</th>
+                          <th className="pb-2.5 text-right">Inspect</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E7EB]">
+                        {pagedForecasts.map((f) => (
+                          <tr
+                            key={f.id}
+                            className={`hover:bg-[#F8FAFC] ${
+                              activeInspect?.id === f.id ? "bg-[#F5F3FF]/60" : ""
+                            }`}
+                          >
+                            <td className="py-2.5 pr-3 font-mono text-xs text-[#111827]">
+                              {formatIstRange(
+                                f.targetIntervalStart,
+                                f.targetIntervalEnd
+                              )}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <div className="font-medium text-[#111827]">
+                                {f.junctionName ?? f.junctionId}
+                              </div>
+                              <div className="font-mono text-xs text-[#64748B]">
+                                {f.junctionCode ?? ""}
+                              </div>
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono text-xs">
+                              {f.horizonMinutes}m
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono font-semibold text-[#6D28D9]">
+                              {f.predictedVehicleCount.toLocaleString("en-US")}
+                            </td>
+                            <td className="hidden py-2.5 pr-3 text-right font-mono text-xs text-[#475569] sm:table-cell">
+                              {f.confidenceScore !== null
+                                ? `${Math.round(f.confidenceScore * 100)}%`
+                                : "N/A"}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <CongestionBadge
+                                level={f.predictedCongestionLevel}
+                              />
+                            </td>
+                            <td className="py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => void handleInspectForecast(f.id)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#111827] hover:border-[#7C3AED] hover:text-[#6D28D9]"
+                              >
+                                <Eye className="h-3 w-3" aria-hidden="true" />
+                                <span>Details</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E5E7EB] pt-3 text-xs">
+                    <span className="font-mono text-[#64748B] tabular-nums">
+                      Page {safePage} of {totalPages} &middot; Showing{" "}
+                      {startIdx + 1}–
+                      {Math.min(startIdx + pageSize, forecasts.length)} of{" "}
+                      {forecasts.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setTablePage(safePage - 1)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-semibold text-[#111827] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Previous</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setTablePage(safePage + 1)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 font-semibold text-[#111827] transition-colors hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </>
+              );
+            })()
           )}
         </div>
 
@@ -877,6 +1038,14 @@ export function ForecastingView() {
                     </div>
                   </div>
                   <div>
+                    <span className="text-[#64748B]">Confidence Score</span>
+                    <div className="font-mono font-semibold text-[#6D28D9]">
+                      {activeInspect.confidenceScore !== null
+                        ? `${Math.round(activeInspect.confidenceScore * 100)}%`
+                        : "N/A"}
+                    </div>
+                  </div>
+                  <div className="col-span-2">
                     <span className="text-[#64748B]">Generated At</span>
                     <div className="font-mono font-medium text-[#111827]">
                       {formatIstDateTime(activeInspect.forecastGeneratedAt)}

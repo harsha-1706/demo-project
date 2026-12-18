@@ -2,9 +2,10 @@
 
 import { AlertCircle, Calendar, RotateCcw } from "lucide-react";
 import {
-  HISTORICAL_DATE_PRESETS,
-  VEHICLE_CATEGORIES,
-} from "@/data/simulated-analytics";
+  DEFAULT_HISTORICAL_CATEGORIES,
+  type DynamicHistoricalDatePreset,
+  type HistoricalCategoryOption,
+} from "@/lib/historical-api-transforms";
 import type {
   HistoricalAggregationInterval,
   HistoricalDatePresetId,
@@ -26,8 +27,10 @@ const INTERVAL_OPTIONS: readonly {
 
 interface HistoricalFiltersBarProps {
   junctions: readonly JunctionMetadata[];
-  availableStartDateIst: string;
-  availableEndDateIst: string;
+  availableStartDateIst: string | null;
+  availableEndDateIst: string | null;
+  datePresets?: readonly DynamicHistoricalDatePreset[];
+  categories?: readonly HistoricalCategoryOption[];
   filters: HistoricalFilterState;
   validation: HistoricalValidationResult;
   isDefaultFilters: boolean;
@@ -44,6 +47,8 @@ export function HistoricalFiltersBar({
   junctions,
   availableStartDateIst,
   availableEndDateIst,
+  datePresets = [],
+  categories = DEFAULT_HISTORICAL_CATEGORIES,
   filters,
   validation,
   isDefaultFilters,
@@ -67,7 +72,7 @@ export function HistoricalFiltersBar({
             <Calendar className="h-3.5 w-3.5 text-[#C2410C]" aria-hidden="true" />
             <span>Archive Presets:</span>
           </span>
-          {HISTORICAL_DATE_PRESETS.map((preset) => {
+          {datePresets.map((preset) => {
             const active = filters.presetId === preset.id;
             return (
               <button
@@ -94,7 +99,9 @@ export function HistoricalFiltersBar({
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs text-[#64748B] tabular-nums">
-            Available archive: {availableStartDateIst} to {availableEndDateIst} IST
+            {availableStartDateIst && availableEndDateIst
+              ? `Available archive: ${availableStartDateIst} to ${availableEndDateIst} IST`
+              : "No stored archive window"}
           </span>
           <button
             type="button"
@@ -188,7 +195,7 @@ export function HistoricalFiltersBar({
             className="h-9 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 text-sm font-medium text-[#111827] focus:border-[#FF6B00] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/20"
           >
             <option value="all">All 7 Vehicle Classes</option>
-            {VEHICLE_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <option key={cat.code} value={cat.code}>
                 {cat.name}
               </option>

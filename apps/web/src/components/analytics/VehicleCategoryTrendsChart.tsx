@@ -17,7 +17,10 @@ import {
   AnalyticsLoadingState,
 } from "@/components/dashboard/AnalyticsStates";
 import { Badge } from "@/components/ui/Badge";
-import { VEHICLE_CATEGORIES } from "@/data/simulated-analytics";
+import {
+  DEFAULT_HISTORICAL_CATEGORIES,
+  type HistoricalCategoryOption,
+} from "@/lib/historical-api-transforms";
 import type {
   HistoricalTrendPoint,
   VehicleCategoryCode,
@@ -35,6 +38,7 @@ function useIsClient(): boolean {
 interface VehicleCategoryTrendsChartProps {
   points: HistoricalTrendPoint[];
   selectedCategory: "all" | VehicleCategoryCode;
+  categories?: readonly HistoricalCategoryOption[];
   totalObservedVehicles: number;
   onResetFilters: () => void;
 }
@@ -42,6 +46,7 @@ interface VehicleCategoryTrendsChartProps {
 export function VehicleCategoryTrendsChart({
   points,
   selectedCategory,
+  categories = DEFAULT_HISTORICAL_CATEGORIES,
   totalObservedVehicles,
   onResetFilters,
 }: VehicleCategoryTrendsChartProps) {
@@ -56,8 +61,8 @@ export function VehicleCategoryTrendsChart({
 
   const activeCategories =
     selectedCategory === "all"
-      ? VEHICLE_CATEGORIES
-      : VEHICLE_CATEGORIES.filter((c) => c.code === selectedCategory);
+      ? categories
+      : categories.filter((c) => c.code === selectedCategory);
 
   return (
     <section
@@ -87,7 +92,7 @@ export function VehicleCategoryTrendsChart({
           {chartData.length === 0 ? (
             <AnalyticsEmptyState
               title="No category trend observations"
-              description="Select a date range inside 2026-12-04 to 2026-12-17 IST."
+              description="No simulated observations matched the active date range or junction scope."
               onResetFilters={onResetFilters}
             />
           ) : !isClient ? (

@@ -12,8 +12,8 @@ export default function HistoricalAnalyticsPage() {
       activeNavId="traffic-analytics"
       provenance={provenance}
       breadcrumbLabel="Traffic Analytics"
-      pageTitle="Traffic Trends & Congestion Analytics"
-      pageDescription="Analyze multi-interval simulated traffic volumes, 7-category fleet composition, speed estimates, and congestion patterns."
+      pageTitle="Historical Traffic Analytics"
+      pageDescription="Analyze multi-day simulated traffic trends, peak-hour demand, 7-category fleet composition, and congestion history via Express REST APIs."
     >
       <TrafficAnalyticsView />
     </AppShell>

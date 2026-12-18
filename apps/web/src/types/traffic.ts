@@ -384,7 +384,7 @@ export interface HistoricalObservationTableRow {
   dominantCategoryCount: number;
   congestionIndex: number | null;
   congestionLevel: CongestionLevel;
-  intervalMinutes: 15;
+  intervalMinutes: number;
 }
 
 export interface HistoricalInsightItem {

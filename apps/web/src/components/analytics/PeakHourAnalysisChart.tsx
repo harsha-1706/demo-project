@@ -109,7 +109,7 @@ export function PeakHourAnalysisChart({
           {hours.length === 0 ? (
             <AnalyticsEmptyState
               title="No hourly observations available"
-              description="Adjust the date range inside 2026-12-04 to 2026-12-17 IST."
+              description="No simulated observations matched the active date range or junction scope."
               onResetFilters={onResetFilters}
             />
           ) : !isClient ? (

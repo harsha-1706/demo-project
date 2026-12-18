@@ -51,7 +51,7 @@ export function HistoricalObservationTable({
             Detailed Historical Observations
           </h3>
           <p className="mt-1 text-xs text-[#64748B]">
-            Stored 15-minute simulated interval records matching active filters
+            Aggregated simulated observation buckets matching active filters
           </p>
         </div>
         <span className="font-mono text-xs text-[#64748B] tabular-nums">
