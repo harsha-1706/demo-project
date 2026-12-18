@@ -20,7 +20,7 @@
 | **Maps & Charts** | Leaflet `1.9.4` + OpenStreetMap tiles, Recharts `3.11.3`, Framer Motion `15.0.3` | Interactive corridor node maps, time-series, confidence bands, horizontal proportional bars |
 | **Backend REST API** | Node.js (v24 verified), Express `4.21.2`, `helmet` `8.0.0`, `cors` `2.8.5` | Modular HTTP controllers, input validation, analytics/forecasting/AI services |
 | **Database Client** | `@supabase/supabase-js` `2.120.1` | Server-side privileged Supabase connectivity (`service_role` only on backend) |
-| **Database** | Supabase PostgreSQL (`bcvseouobwiuuocqgkng`) | 7 relational tables, 4 migrations, atomic RPCs, Row Level Security |
+| **Database** | Supabase PostgreSQL (`bcvseouobwiuuocqgkng`) | 7 relational tables, 4 migrations, 8 PostgreSQL RPCs, Row Level Security |
 | **ML & AI Pipeline** | Python 3 stdlib (`ml/pure_ml.py`), Ridge Regression JSON artifact, Node.js inference (`backend/src/ai/`) | Offline walk-forward CV training + fast in-process Node.js inference + grounded fallback explainer |
 | **Deployment & CI** | Vercel (`Hobby` Free: `trafficpulse-web`, `trafficpulse-api`), GitHub Actions | Zero-budget HTTPS hosting + repository governance workflow |
 
@@ -44,7 +44,7 @@ Express REST API @ https://trafficpulse-api.vercel.app (backend/api/index.js)
    ▼
 Supabase PostgreSQL Free (https://bcvseouobwiuuocqgkng.supabase.co)
    ├── 7 tables with RLS ENABLE ROW LEVEL SECURITY (default-deny for anon/authenticated)
-   └── 7 atomic SECURITY INVOKER RPC functions granted strictly to service_role
+   └── 8 SECURITY INVOKER RPC functions (2 atomic batch-write + 6 read-only analytics) granted strictly to service_role
 ```
 
 ---
@@ -59,7 +59,7 @@ Supabase PostgreSQL Free (https://bcvseouobwiuuocqgkng.supabase.co)
    - Runs persistently via `src/server.js` (local/Render compatible) and serverlessly on Vercel via `api/index.js` + `vercel.json` (`includeFiles: "src/ai/artifacts/**"`).
    - Enforces strict CORS (`CORS_ORIGIN=https://trafficpulse-web.vercel.app` in production), sanitized `503` DB errors, UUID/date/horizon validation, and model-name separation (`weighted_diurnal_trend_v1` vs `traffic_ml_model_v1`) in `traffic_forecasts`.
 3. **Database Layer (`supabase/`, `harsha-database`)**
-   - Schema defined across [20261217000100..400 migrations](supabase/migrations/): 7 relational tables + 7 seeded vehicle categories (`seed.sql`) + atomic batch insert & aggregation RPCs.
+   - Schema defined across [20261217000100..400 migrations](supabase/migrations/): 7 relational tables + 7 seeded vehicle categories (`seed.sql`) + 8 `SECURITY INVOKER` RPC functions (`insert_simulated_observations_batch`, 6 `get_analytics_*` aggregation RPCs, and `insert_forecasts_batch`).
 4. **ML & AI Explanation Module (`ml/` & `backend/src/ai/`, `vishwa-ml-llm-automation`)**
    - Offline training compares Ridge Regression, Random Forest, Extra Trees, and Gradient Boosting across a 5-fold expanding-window chronological CV using `32` temporal, static junction, and lag features (`delta_from_wavg_8` target).
    - Node inference (`ml-predictor.js`) omits `startTimestamp` by default to auto-resolve each junction's latest completed interval and guards against stale gaps (`> 30` minutes → `400 STALE_HISTORICAL_DATA`).

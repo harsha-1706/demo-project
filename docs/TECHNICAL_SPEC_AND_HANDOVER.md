@@ -37,7 +37,7 @@ Urban corridor planning suffers from fragmented visibility across multi-class tr
 ## 3. Complete Verified End-to-End Tech Stack
 - **Frontend (`apps/web`):** Next.js `16.5.2` (Turbopack App Router), React `19.3.1`, TypeScript `5`, Tailwind CSS `4.3.3`, Leaflet `1.9.4`, Recharts `3.11.3`, Framer Motion `15.0.3`, Lucide React `1.93.0`, `pnpm` `12.29.0`.
 - **Backend (`backend`):** Node.js (v20+, verified `v24.21.0`), Express `4.21.2`, `@supabase/supabase-js` `2.120.1`, `helmet` `8.0.0`, `cors` `2.8.5`, `dotenv` `16.4.7`, OpenAPI `3.1.0`.
-- **Database (`supabase`):** Supabase PostgreSQL (`bcvseouobwiuuocqgkng`), `4` SQL migrations, `7` relational tables with Row Level Security (`ENABLE ROW LEVEL SECURITY`) + `7` `service_role`-only RPCs.
+- **Database (`supabase`):** Supabase PostgreSQL (`bcvseouobwiuuocqgkng`), `4` SQL migrations, `7` relational tables with Row Level Security (`ENABLE ROW LEVEL SECURITY`) + `8` `service_role`-only `SECURITY INVOKER` RPC functions (`1` simulation batch write, `6` read-only analytics aggregations, `1` forecast batch write).
 - **ML Pipeline (`ml` & `backend/src/ai`):** Python 3 stdlib offline trainer (`ml/pure_ml.py`), `32`-feature engineering, Ridge Regression artifact (`traffic_ml_model_v1.json`), synchronous JS inference.
 - **Hosting & CI (`₹0` Total Budget):** Vercel Hobby Free (`trafficpulse-web`, `trafficpulse-api`), Supabase Free, GitHub Free + Actions CI.
 

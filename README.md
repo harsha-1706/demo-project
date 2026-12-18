@@ -33,7 +33,7 @@
 
 ### Database (`supabase/` — 7 Relational Tables, 4 Migrations, RLS)
 - `junctions`, `vehicle_categories`, `simulation_scenarios`, `traffic_observations`, `observation_vehicle_counts`, `turning_movements`, and `traffic_forecasts`
-- Atomic PostgreSQL RPCs (`20261217000200`–`400`) and Row Level Security (`ENABLE ROW LEVEL SECURITY`) with `default-deny` for `anon`/`authenticated`
+- 8 PostgreSQL RPCs (`20261217000200`–`400`, `SECURITY INVOKER`, `service_role`-only) and Row Level Security (`ENABLE ROW LEVEL SECURITY`) with `default-deny` for `anon`/`authenticated`
 
 ---
 
