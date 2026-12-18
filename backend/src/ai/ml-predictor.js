@@ -32,13 +32,16 @@ function formatTitleCongestion(level) {
  * @param {{ bypassCache?: boolean }} [options]
  */
 export function loadMlModelArtifact(artifactPath = DEFAULT_ARTIFACT_URL, options = {}) {
-  if (!options.bypassCache && cachedArtifact && artifactPath === DEFAULT_ARTIFACT_URL) {
+  const isDefaultArtifact = artifactPath === DEFAULT_ARTIFACT_URL;
+  if (!options.bypassCache && cachedArtifact && isDefaultArtifact) {
     return cachedArtifact;
   }
 
   let raw;
   try {
-    raw = fs.readFileSync(artifactPath, 'utf8');
+    raw = isDefaultArtifact
+      ? fs.readFileSync(new URL('./artifacts/traffic_ml_model_v1.json', import.meta.url), 'utf8')
+      : fs.readFileSync(artifactPath, 'utf8');
   } catch {
     throw createAppError(
       500,
