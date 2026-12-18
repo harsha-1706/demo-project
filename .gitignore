@@ -57,6 +57,7 @@ temp/
 *.bak
 supabase/.temp/
 supabase/.branches/
+.vercel/
 
 # IDEs & Editors
 .vscode/
